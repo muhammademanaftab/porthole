@@ -137,6 +137,14 @@ private func sealedAddressTests() {
         ("100.101.102.103", "ws://100.101.102.103:7880"), ("127.0.0.1", "ws://127.0.0.1:7880"), ("::ffff:10.0.1.60", "ws://10.0.1.60:7880"),
         ("fd7a:115c:a1e0::9", "ws://[fd7a:115c:a1e0::9]:7880"), ("2001:db8::52%en0", "ws://[2001:db8::52]:7880"), ("::1", "ws://[::1]:7880"),
         ("fe80::1%en0", "ws://10.0.1.52:7880"), ("febf::1", "ws://10.0.1.52:7880"),
+    for dialled in ["169.254.7.7", "100.101.102.103", "10.0.1.53", "[fd7a:115c:a1e0::9]"] {
+        expect("sealed address: an answer passed on from 10.0.1.52 doesn't open \(dialled)",
+               sealedURL(host: "\(dialled):7878", acceptedOn: "10.0.1.52").flatMap { pinnedSignalingURL($0, to: dialled) }, nil)
+    }
+    for own in ["10.0.1.52", "100.101.102.103", "169.254.7.7", "[fd7a:115c:a1e0::9]", "[2001:db8::52]", "127.0.0.1", "[::1]"] {
+        expect("sealed address: the viewer that dialled \(own) itself gets in",
+               sealedURL(host: "\(own):7878", acceptedOn: bareHost(own)).flatMap { pinnedSignalingURL($0, to: own) }, "ws://\(own):7880")
+    }
     ]
     for (accepted, want) in addresses { expect("sealed address: accepted on \(accepted)", sealedURL(acceptedOn: accepted), want) }
 

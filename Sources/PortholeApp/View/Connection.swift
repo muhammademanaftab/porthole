@@ -124,7 +124,7 @@ final class Connection: NSObject, RoomDelegate {
         guard let (status, data) = await RouteFinder.fetch(tokenAt.url, budget: target.budget) else { throw ConnectFailure.unreachable(label) }
         let reply = parseTokenReply(status: status, body: data, openKey: tokenAt.openKey)
         guard case .ok(let given, let token) = reply else { throw ConnectFailure(tokenReply: reply, status: status, label: label) }
-        guard let url = isPaired ? pinnedSignalingURL(given, to: target.address) : given else { throw ConnectFailure.noVideo(label) }
+        guard let url = isPaired ? pinnedSignalingURL(given, to: target.address) : given else { throw ConnectFailure.unproven(label) }
         try await setUpOnce()
         guard !closing else { throw CancellationError() }
         unproven = false

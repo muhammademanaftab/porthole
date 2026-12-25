@@ -212,8 +212,8 @@ public enum RoutePlan {
 }
 
 public func pinnedSignalingURL(_ sealed: String, to address: String) -> String? {
-    guard let port = URLComponents(string: sealed)?.port, (1...65535).contains(port),
-          let ip = splitHostAddress(address).flatMap({ canonicalLiteral($0.host) }) else { return nil }
+    guard let parts = URLComponents(string: sealed), let port = parts.port, (1...65535).contains(port),
+          let ip = splitHostAddress(address).flatMap({ canonicalLiteral($0.host) }), parts.host.flatMap(canonicalLiteral) == ip else { return nil }
     return "ws://\(ip.contains(":") ? "[\(ip)]" : ip):\(port)"
 }
 

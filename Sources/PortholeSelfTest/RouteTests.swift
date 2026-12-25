@@ -194,9 +194,22 @@ func literalTests() {
     let saved = RouteCandidate(address: "100.101.102.103", scope: .tailscale, saved: true)
     expect("route targets: the saved Tailscale address itself needn't", RoutePlan.targets(for: saved, literals: ["100.101.102.103"]).map(\.mustProve), [false])
 
-    expect("signaling URL: only the port of the sealed URL is used", pinnedSignalingURL("ws://evil.example:7880", to: "10.0.1.52:7878"), "ws://10.0.1.52:7880")
-    expect("signaling URL: IPv6 keeps its brackets", pinnedSignalingURL("ws://mini.local:9001/x?y=1", to: "[fd00::5]:7878"), "ws://[fd00::5]:9001")
-    expect("signaling URL: a name in the user part changes nothing", pinnedSignalingURL("wss://10.0.1.52@evil.example:7880", to: "10.0.1.52"), "ws://10.0.1.52:7880")
+    expect("signaling URL: the address that was dialled, with the sealed port", pinnedSignalingURL("ws://10.0.1.52:9001/x?y=1", to: "10.0.1.52:7878"), "ws://10.0.1.52:9001")
+    let spellings: [(sealed: String, dialled: String)] = [
+        ("[fd00::5]", "[fd00::5]:7878"), ("[fd00::5]", "fd00:0:0:0:0:0:0:5"), ("[FD00:0::0:5]", "[fd00::5]"), ("[fd00:0000:0000:0000:0000:0000:0000:0005]", "[fd00::5]:7878"),
+    ]
+    for (sealed, dialled) in spellings {
+        expect("signaling URL: \(sealed) is the address dialled as \(dialled)", pinnedSignalingURL("ws://\(sealed):7880", to: dialled), "ws://[fd00::5]:7880")
+    }
+    expect("signaling URL: an IPv4-mapped spelling is the IPv4 address", pinnedSignalingURL("ws://[::ffff:10.0.1.52]:7880", to: "10.0.1.52"), "ws://10.0.1.52:7880")
+    expect("signaling URL: a 0.1.0 host seals the Host header it was sent", ["10.0.1.52:7878", "100.101.102.103:7878", "[fd7a:115c:a1e0::9]:7878", "[2001:db8::52]", "10.0.1.52"].map {
+        pinnedSignalingURL("ws://\(WebRoutes.hostname(from: $0)):7880", to: $0)
+    }, ["ws://10.0.1.52:7880", "ws://100.101.102.103:7880", "ws://[fd7a:115c:a1e0::9]:7880", "ws://[2001:db8::52]:7880", "ws://10.0.1.52:7880"])
+    for sealed in ["ws://10.0.1.53:7880", "ws://evil.example:7880", "ws://mini.local:7880", "wss://10.0.1.52@evil.example:7880", "ws://[fd00::5]:7880", "ws://:7880", "10.0.1.52:7880", ""] {
+        for dialled in ["10.0.1.52", "100.101.102.103", "169.254.7.7"] {
+            expect("signaling URL: \"\(sealed)\" isn't an answer from \(dialled)", pinnedSignalingURL(sealed, to: dialled), nil)
+        }
+    }
     expect("signaling URL: a sealed URL without a port is refused", pinnedSignalingURL("ws://10.0.1.52", to: "10.0.1.52"), nil)
     expect("signaling URL: a name is never a place to connect", pinnedSignalingURL("ws://10.0.1.52:7880", to: "mini.local"), nil)
 }
