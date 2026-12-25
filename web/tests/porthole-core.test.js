@@ -494,6 +494,12 @@ test('index.html probes the host before reloading and keeps retrying when connec
   assert.ok(html.indexOf('connectedAt = Date.now()') > html.indexOf('await room.connect(url, token'));
 });
 
+test('index.html handles a failed connection the same way on load and after the password form', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.includes("connect($('pw').value).catch(connectFailed)"));
+  assert.ok(html.includes('connect(pw).catch(connectFailed)'));
+});
+
 const sample = [
   { id: 1, app: 'TextEdit', title: 'Shopping List', w: 640, h: 480 },
   { id: 2, app: 'Safari', title: 'Caf\u00e9 menu', w: 1280, h: 800 },

@@ -689,16 +689,18 @@ function showPassword(msg) {
   $('pwform').hidden = false;
   $('pw').focus();
 }
-$('pwform').addEventListener('submit', e => { e.preventDefault(); $('pwform').hidden = true; $('notice').hidden = false; connect($('pw').value); });
+$('pwform').addEventListener('submit', e => { e.preventDefault(); $('pwform').hidden = true; $('notice').hidden = false; connect($('pw').value).catch(connectFailed); });
+
+function connectFailed(err) {
+  if (sessionStorage.getItem('reconnects')) scheduleReconnect(0, 0);
+  else if (share) { listError = 'Could not connect: ' + err.message; if (winId) overlay('failed', listError); else render(); }
+  else showPassword('Could not connect: ' + err.message);
+}
 
 const inAddress = share ? null : PC.passwordInAddress(location.search, location.hash);
 if (inAddress) { sessionStorage.setItem('pw', inAddress.pw); history.replaceState(null, '', inAddress.clean); }
 const pw = share ? null : sessionStorage.getItem('pw');
-if (share || pw) connect(pw).catch(err => {
-  if (sessionStorage.getItem('reconnects')) scheduleReconnect(0, 0);
-  else if (share) { listError = 'Could not connect: ' + err.message; if (winId) overlay('failed', listError); else render(); }
-  else showPassword('Could not connect: ' + err.message);
-}); else showPassword();
+if (share || pw) connect(pw).catch(connectFailed); else showPassword();
 </script>
 </body>
 </html>
