@@ -16,7 +16,7 @@ Thanks for helping. This page covers how to find something to work on, what you 
 | To work on | You need |
 |---|---|
 | The browser viewer (`web/`) | Node 20 or later, on any operating system |
-| The shared logic, the `porthole` command, the tests | An Apple Silicon Mac with macOS 14 or later and Swift 5.10 or later (Xcode 15.3 or its Command Line Tools) |
+| The shared logic, the `porthole` command, the tests | An Apple Silicon Mac with macOS 14 or later and Swift 6.1 or later (Xcode 16.3 or its Command Line Tools) |
 | The app itself | The same, plus `brew install livekit` |
 
 The first build downloads the LiveKit and WebRTC libraries, about 700 MB, so it takes a while.

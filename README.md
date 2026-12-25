@@ -54,7 +54,7 @@ The same app runs on both Macs. On the Mac you share, turn on **Share this Mac**
 
 To build from source you also need:
 
-- Swift 5.10 or later (Xcode 15.3 or its Command Line Tools).
+- Swift 6.1 or later (Xcode 16.3 or its Command Line Tools).
 - `brew install livekit` (the server is copied into the app).
 - Node 20 or later, only for the web tests.
 
