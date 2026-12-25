@@ -18,10 +18,12 @@ private func claims(_ jwt: String) -> [String: Any]? {
 }
 
 private let safari = WindowInfo(id: 77, app: "Safari", title: "Apple", bundle: "com.apple.Safari", w: 800, h: 600)
+private let bundles: [UInt32: String] = [77: "com.apple.Safari", 88: "com.apple.Notes"]
 private let notes = WindowInfo(id: 88, app: "Notes", title: "Secret plans", bundle: "com.apple.Notes", w: 600, h: 400)
 
 func shareTests() {
     shareStoreTests()
+    shareSessionTests()
     guestIdentityTests()
     guestAccessTests()
     controlSwitchTests()
@@ -35,7 +37,7 @@ private func shareStoreTests() {
     let dir = shareDir()
     defer { try? FileManager.default.removeItem(at: dir) }
     var now = Date(timeIntervalSince1970: 1_000_000)
-    let store = ShareLinkStore(directory: dir, clock: { now })
+    let store = ShareLinkStore(directory: dir, session: "login-1", owner: { bundles[$0] }, clock: { now })
     guard let made = store.mint(window: 77, label: "Safari — Apple", control: false) else { check("share store: mint works", false); return }
     check("share store: a minted link is view only by default here and lasts 24 h",
           !made.link.control && made.link.expires.timeIntervalSince(made.link.created) == 24 * 3600 && made.link.window == 77)
@@ -50,7 +52,7 @@ private func shareStoreTests() {
     expect("share store: a wrong token doesn't", store.verify(made.token + "x"), nil)
     expect("share store: an empty token doesn't", store.verify(""), nil)
     expect("share store: the host password is not a token", store.verify("pw-123"), nil)
-    let reread = ShareLinkStore(directory: dir, clock: { now })
+    let reread = ShareLinkStore(directory: dir, session: "login-1", owner: { bundles[$0] }, clock: { now })
     expect("share store: links survive a restart", reread.verify(made.token)?.id, made.link.id)
     now = now.addingTimeInterval(24 * 3600 - 1)
     check("share store: still live a second before 24 h", store.verify(made.token) != nil)
@@ -77,6 +79,47 @@ private func shareStoreTests() {
     check("share store: link ids are 8 hex characters", store.links().allSatisfy { ShareLinks.isValidID($0.id) })
     expect("share store: a garbled file reads as no links", ShareLinks.decode(Data("{".utf8)), nil)
     expect("share labels: ttl choices read well", ShareLinks.ttlChoices.map(ShareLinks.ttlLabel), ["1 hour", "8 hours", "24 hours", "7 days"])
+}
+
+private func shareSessionTests() {
+    let dir = shareDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let now = Date(timeIntervalSince1970: 1_000_000)
+    var apps = bundles
+    func store(_ session: String) -> ShareLinkStore { ShareLinkStore(directory: dir, session: session, owner: { apps[$0] }, clock: { now }) }
+    let first = store("login-1")
+    guard let window = first.mint(window: 77, label: "Safari", control: true), let picker = first.mint(window: nil, label: "", control: false) else {
+        check("share session: mint works", false); return
+    }
+    check("share session: a window link records the login session and the app", window.link.session == "login-1" && window.link.bundle == "com.apple.Safari")
+    check("share session: a picker link is tied to neither", picker.link.session == nil && picker.link.bundle == nil)
+    let relaunched = store("login-1")
+    check("share session: both survive a restart of Porthole in the same login",
+          relaunched.verify(window.token) != nil && relaunched.verify(picker.token) != nil && relaunched.forgetEndedSessions() == 0)
+    check("share session: the window's app still matches", relaunched.ownerMatches(window.link) && relaunched.ownerMatches(picker.link))
+    apps[77] = "com.apple.Notes"
+    check("share session: a window that belongs to another app now is refused", !relaunched.ownerMatches(window.link))
+    apps[77] = nil
+    check("share session: so is one that is gone", !relaunched.ownerMatches(window.link))
+    apps = bundles
+
+    let next = store("login-2")
+    expect("share session: after a new login the window link is refused", next.verify(window.token), nil)
+    expect("share session: and can't be found by its id", next.link(id: window.link.id), nil)
+    expect("share session: only the picker link is listed", next.links().map(\.id), [picker.link.id])
+    check("share session: the picker link still works", next.verify(picker.token) != nil)
+    expect("share session: the host learns that a link was dropped", next.forgetEndedSessions(), 1)
+    expect("share session: once", next.forgetEndedSessions(), 0)
+    expect("share session: it doesn't come back with the old session", store("login-1").verify(window.token), nil)
+
+    var old = window.link
+    old.session = nil
+    check("share session: a window link with no session recorded is dropped", !old.belongs(to: "login-1") && !old.belongs(to: ""))
+    let saved = Data(#"{"version":1,"links":[{"id":"0a1b2c3d","tokenHash":"h","window":5,"label":"w","control":true,"created":"1970-01-12T13:46:40Z","expires":"1970-01-13T13:46:40Z"}]}"#.utf8)
+    check("share session: links saved by an older version are read without a session", ShareLinks.decode(saved)?.first.map { $0.session == nil && $0.bundle == nil } == true)
+    try? saved.write(to: dir.appendingPathComponent(ShareLinks.fileName))
+    expect("share session: and dropped", store("login-1").links().count, 0)
+    check("share session: this login has a stable id", !LoginSession.id.isEmpty && LoginSession.id == LoginSession.read())
 }
 
 private func guestIdentityTests() {
@@ -216,7 +259,7 @@ private func shareRouteTests() {
     defer { try? FileManager.default.removeItem(at: dir) }
     let keys = AccessToken(apiKey: "key", apiSecret: "secret")
     var now = Date()
-    let shares = ShareLinkStore(directory: dir, clock: { now })
+    let shares = ShareLinkStore(directory: dir, session: "login-1", owner: { bundles[$0] }, clock: { now })
     var routes = WebRoutes(password: "pw-123", livekitPort: 7880, tokens: keys, webRoot: nil, suffix: { "sfx" },
                            pairing: PairingDesk(random: { 1 }), hostName: "Mini", trust: TrustStore(directory: dir), hostID: nil)
     routes.shares = shares

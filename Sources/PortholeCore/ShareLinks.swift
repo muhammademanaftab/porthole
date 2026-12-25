@@ -8,15 +8,21 @@ public struct ShareLink: Codable, Equatable, Sendable {
     public var control: Bool
     public var created: Date
     public var expires: Date
+    public var session: String?
+    public var bundle: String?
 
-    public init(id: String, tokenHash: String, window: UInt32?, label: String, control: Bool, created: Date, expires: Date) {
+    public init(id: String, tokenHash: String, window: UInt32?, label: String, control: Bool, created: Date, expires: Date,
+                session: String? = nil, bundle: String? = nil) {
         self.id = id; self.tokenHash = tokenHash; self.window = window; self.label = label
         self.control = control; self.created = created; self.expires = expires
+        self.session = session; self.bundle = bundle
     }
 
     public var isPicker: Bool { window == nil }
 
     public func isLive(at now: Date) -> Bool { now < expires }
+
+    public func belongs(to session: String) -> Bool { isPicker || self.session == session }
 
     public func accepts(_ token: String) -> Bool {
         !token.isEmpty && constantTimeEqual(secretDigest(token), tokenHash)
@@ -67,22 +73,58 @@ public enum ShareLinks {
     }
 }
 
+public enum LoginSession {
+    public static let id = read() ?? UUID().uuidString
+
+    public static func read() -> String? {
+        var size = 0
+        guard sysctlbyname("kern.bootsessionuuid", nil, &size, nil, 0) == 0, size > 1 else { return nil }
+        var boot = [CChar](repeating: 0, count: size)
+        guard sysctlbyname("kern.bootsessionuuid", &boot, &size, nil, 0) == 0 else { return nil }
+        var audit = auditinfo_addr_t()
+        guard getaudit_addr(&audit, Int32(MemoryLayout<auditinfo_addr_t>.size)) == 0 else { return nil }
+        return "\(String(cString: boot))/\(audit.ai_asid)"
+    }
+}
+
 public final class ShareLinkStore: @unchecked Sendable {
     public let url: URL
+    private let session: String
+    private let owner: (UInt32) -> String?
     private let lock = NSLock()
     private let clock: () -> Date
     private var cache: [ShareLink]?
 
-    public init(directory: URL, clock: @escaping () -> Date = Date.init) {
+    public init(directory: URL, session: String, owner: @escaping (UInt32) -> String?, clock: @escaping () -> Date = Date.init) {
         url = directory.appendingPathComponent(ShareLinks.fileName)
+        self.session = session
+        self.owner = owner
         self.clock = clock
     }
 
     private func read() -> [ShareLink] {
         if let cache { return cache }
-        let links = (try? Data(contentsOf: url)).flatMap(ShareLinks.decode) ?? []
+        let links = saved().filter { $0.belongs(to: session) }
         cache = links
         return links
+    }
+
+    private func saved() -> [ShareLink] {
+        (try? Data(contentsOf: url)).flatMap(ShareLinks.decode) ?? []
+    }
+
+    public func forgetEndedSessions() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        let all = saved()
+        let kept = all.filter { $0.belongs(to: session) }
+        guard kept.count != all.count else { return 0 }
+        _ = store(kept)
+        return all.count - kept.count
+    }
+
+    public func ownerMatches(_ link: ShareLink) -> Bool {
+        guard let window = link.window else { return true }
+        return owner(window) == link.bundle
     }
 
     private func store(_ links: [ShareLink]) -> Bool {
@@ -102,7 +144,8 @@ public final class ShareLinkStore: @unchecked Sendable {
         while live.contains(where: { $0.id == linkID }) { linkID = DeviceIdentity.makeID().prefix(8).description }
         let clean = cleanDeviceName(label.isEmpty ? (window == nil ? ShareLinks.pickerLabel : "Window") : label)
         let link = ShareLink(id: linkID, tokenHash: secretDigest(token), window: window, label: String(clean.prefix(80)),
-                             control: control, created: now, expires: now.addingTimeInterval(ttl))
+                             control: control, created: now, expires: now.addingTimeInterval(ttl),
+                             session: window == nil ? nil : session, bundle: window.flatMap(owner))
         live.append(link)
         if live.count > ShareLinks.maxLinks { live.removeFirst(live.count - ShareLinks.maxLinks) }
         return store(live) ? (link, token) : nil

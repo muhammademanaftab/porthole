@@ -41,6 +41,7 @@ final class HostRoom: NSObject, RoomDelegate {
     var accepts: ((String) -> Bool)?
     var onRestart: ((String, Bool) -> String?)?
     var guestLink: ((String) -> ShareLink?)?
+    var guestWindowMatches: (ShareLink) -> Bool = { _ in false }
     var guestControlSwitch: () -> Bool = { false }
     var shareLinksExist: () -> Bool = { false }
     var onGuestAsk: ((String, ShareLink) -> Void)?
@@ -124,6 +125,7 @@ final class HostRoom: NSObject, RoomDelegate {
         try await room.connect(url: url, token: makeToken?() ?? "", roomOptions: opts)
         isConnected = true
         onChange?()
+        await updateTrackPermissions()
     }
 
     private func rejoin() async {
@@ -239,7 +241,7 @@ final class HostRoom: NSObject, RoomDelegate {
             Power.wakeDisplay()
             do {
                 let windows = try await WindowCatalog.list()
-                reply.list = guest.map { GuestAccess.visible(windows, link: $0) } ?? (screenEntries(for: who) + windows)
+                reply.list = guest.map { guestWindowMatches($0) ? GuestAccess.visible(windows, link: $0) : [] } ?? (screenEntries(for: who) + windows)
                 if windows.isEmpty, Session.isScreenLocked {
                     Log.info("screen is locked; no windows to list")
                     var warn = Message(.error); warn.msg = Session.lockedListMessage
@@ -252,6 +254,12 @@ final class HostRoom: NSObject, RoomDelegate {
             await send(reply, to: who)
         case .open:
             guard let id = m.win else { return }
+            if let guest, !guestWindowMatches(guest) {
+                Log.info("guest \(who): window \(guest.window ?? 0) belongs to another app now or is gone; not opening it", .trust)
+                var reply = Message(.error); reply.win = id; reply.msg = "The window this link was made for is gone. Ask for a new link."
+                await send(reply, to: who)
+                return
+            }
             let screen = StageLayout.screenSize(width: m.sw, height: m.sh)
             if WholeMac.isScreen(id) { await openScreen(id, by: who, screen: screen, prefs: StreamPrefs(open: m)); return }
             await open(id, by: who, screen: screen, prefs: StreamPrefs(open: m))
@@ -619,7 +627,7 @@ final class HostRoom: NSObject, RoomDelegate {
         }
         let tracks = room.localParticipant.trackPublications.values.map { TrackGrantPlan.Track(sid: $0.sid.stringValue, name: $0.name) }
         let tracker = tracker
-        let links = Dictionary(participants.map { ($0.identity, guestLink?($0.identity)) }, uniquingKeysWith: { a, _ in a })
+        let links = Dictionary(participants.map { p in (p.identity, guestLink?(p.identity).flatMap { guestWindowMatches($0) ? $0 : nil }) }, uniquingKeysWith: { a, _ in a })
         let plan = TrackGrantPlan.make(participants: participants, tracks: tracks, link: { links[$0] ?? nil },
                                        parent: { tracker.parent(of: $0) }, sharedParents: Set(parentIDs), linksExist: shareLinksExist(),
                                        accepted: { [accepts] in accepts?($0) ?? true })

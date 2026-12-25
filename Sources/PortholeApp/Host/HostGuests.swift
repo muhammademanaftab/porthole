@@ -62,9 +62,13 @@ func ownAddresses() -> Set<String> {
     return out
 }
 
+func bundleOfWindow(_ id: UInt32) -> String? {
+    LiveWindow.lookup(id).flatMap { NSRunningApplication(processIdentifier: $0.pid)?.bundleIdentifier }
+}
+
 @MainActor
 final class HostGuests {
-    let store = ShareLinkStore(directory: HostConfig.directory)
+    let store = ShareLinkStore(directory: HostConfig.directory, session: LoginSession.id, owner: bundleOfWindow)
     private let config: HostConfig
     private weak var host: HostRoom?
     private var sweepTimer: Timer?
@@ -81,6 +85,10 @@ final class HostGuests {
         self.config = config
         let changed = (try? FileManager.default.attributesOfItem(atPath: store.url.path))?[.modificationDate] as? Date
         gate = GuestRoomGate.restored(fileChanged: changed)
+        let ended = store.forgetEndedSessions()
+        guard ended > 0 else { return }
+        gate.linkEnded(now: Date())
+        Log.info("share links: dropped \(ended) for windows of an earlier login", .trust)
     }
 
     func roomClosed() -> Bool {
@@ -118,6 +126,7 @@ final class HostGuests {
         self.host = host
         let store = store
         host.guestLink = { who in GuestIdentity.linkID(who).flatMap { store.link(id: $0) } }
+        host.guestWindowMatches = { store.ownerMatches($0) }
         host.guestControlSwitch = { [weak self] in self?.allowControl ?? false }
         host.shareLinksExist = { [weak self] in self?.roomClosed() ?? !store.links().isEmpty }
         host.onGuestAsk = { [weak self] who, link in self?.ask(who, link) }
