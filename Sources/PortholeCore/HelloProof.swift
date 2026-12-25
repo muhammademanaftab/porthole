@@ -6,6 +6,11 @@ public func isIPLiteral(_ host: String) -> Bool {
     return parseDottedQuad(h) != nil || parseIPv6(h) != nil
 }
 
+func mappedIPv4(_ b: [UInt8]) -> UInt32? {
+    guard b[0..<10].allSatisfy({ $0 == 0 }), b[10] == 0xff, b[11] == 0xff else { return nil }
+    return b[12...].reduce(0) { $0 << 8 | UInt32($1) }
+}
+
 public enum HelloProof {
     public static let nonceBytes = 16
 

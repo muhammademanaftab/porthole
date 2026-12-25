@@ -117,13 +117,14 @@ final class HTTPServer {
             case .ready:
                 guard let req = String(data: pending.bytes, encoding: .utf8) else { conn.cancel(); return }
                 pending.answered = true
-                let reply = self.routes.respond(to: req, fromLoopback: Self.isLoopback(conn.endpoint), source: Self.sourceHost(conn.endpoint))
+                let reply = self.routes.respond(to: req, fromLoopback: Self.isLoopback(conn.endpoint), source: Self.address(conn.endpoint),
+                                                acceptedOn: conn.currentPath?.localEndpoint.map(Self.address))
                 conn.send(content: reply.serialized, completion: .contentProcessed { _ in conn.cancel() })
             }
         }
     }
 
-    static func sourceHost(_ endpoint: NWEndpoint) -> String {
+    static func address(_ endpoint: NWEndpoint) -> String {
         guard case .hostPort(let host, _) = endpoint else { return "unknown" }
         switch host {
         case .ipv4(let a): return "\(a)"

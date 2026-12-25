@@ -65,7 +65,7 @@ public struct WebRoutes {
         self.trust = trust; self.hostID = hostID
     }
 
-    public func respond(to request: String, fromLoopback: Bool = false, source: String? = nil) -> HTTPResponse {
+    public func respond(to request: String, fromLoopback: Bool = false, source: String? = nil, acceptedOn: String? = nil) -> HTTPResponse {
         let lines = request.components(separatedBy: "\r\n")
         let parts = lines.first?.split(separator: " ") ?? []
         guard parts.count >= 2 else { return HTTPResponse("400 Bad Request", "text/plain", "bad request") }
@@ -88,12 +88,12 @@ public struct WebRoutes {
                 return constantTimeEqual(String(line.dropFirst(localRouteHeader.count + 1)).trimmingCharacters(in: .whitespaces), secret)
             }
         } == true
-        var response = comps.path.hasPrefix("/local/") ? localRoute(comps, allowed: local) : route(comps, hostHeader: hostHeader, source: source ?? "unknown")
+        var response = comps.path.hasPrefix("/local/") ? localRoute(comps, allowed: local) : route(comps, hostHeader: hostHeader, source: source ?? "unknown", acceptedOn: acceptedOn)
         if parts[0] == "HEAD" { response.sendsBody = false }
         return response
     }
 
-    private func route(_ comps: URLComponents, hostHeader: String, source: String) -> HTTPResponse {
+    private func route(_ comps: URLComponents, hostHeader: String, source: String, acceptedOn: String?) -> HTTPResponse {
         let query = Dictionary((comps.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         switch comps.path {
         case "/", "/index.html":
@@ -103,7 +103,6 @@ public struct WebRoutes {
             return HTTPResponse("200 OK", "text/html; charset=utf-8", html)
         case "/token":
             if let share = query["share"] { return guestToken(share, client: query["cid"], hostHeader: hostHeader) }
-            let identity: String
             let triesPassword = !(query["pw"] ?? "").isEmpty
             if triesPassword, let paused = passwordThrottle?.secondsPaused(source) {
                 let minutes = max(1, (paused + 59) / 60)
@@ -121,19 +120,18 @@ public struct WebRoutes {
                 return Self.json("403 Forbidden", ["error": "This Mac isn't paired with \(hostName) any more. Pair it again.", "unpaired": true])
             case .password:
                 passwordThrottle?.succeeded(source)
-                identity = Self.viewerIdentity(name: query["name"], suffix: suffix())
+                let body = viewerAnswer(identity: Self.viewerIdentity(name: query["name"], suffix: suffix()), host: Self.hostname(from: hostHeader))
+                return HTTPResponse("200 OK", "application/json", (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
             case .device(let device):
-                identity = pairedIdentity(name: query["name"], suffix: suffix(), device: device.id)
-            }
-            let token = tokens.make(identity: identity, room: "porthole", canPublish: false, ttl: Self.viewerTokenTTL)
-            let body: [String: String] = ["url": "ws://\(Self.hostname(from: hostHeader)):\(livekitPort)", "token": token]
-            if deviceID(fromIdentity: identity) != nil {
+                guard let host = Self.ownHost(acceptedOn: acceptedOn, lan: { shareAddresses?().lan }) else {
+                    return Self.json("500 Internal Server Error", ["error": "\(hostName) can't tell which address this Mac reached it on. Connect to its local network or Tailscale address."])
+                }
+                let body = viewerAnswer(identity: pairedIdentity(name: query["name"], suffix: suffix(), device: device.id), host: host)
                 guard let proof, let sealed = Sealed.sealJSON(body, key: proof.sealKey) else {
                     return HTTPResponse("500 Internal Server Error", "text/plain", "could not seal the token")
                 }
                 return Self.json("200 OK", ["sealed": sealed])
             }
-            return HTTPResponse("200 OK", "application/json", (try? JSONSerialization.data(withJSONObject: body)) ?? Data())
         case "/hello":
             let hello = HostHello(name: hostName, version: portholeProtocolVersion, id: hostID)
             let trust = self.trust
@@ -163,6 +161,10 @@ public struct WebRoutes {
             }
             return HTTPResponse("200 OK", Self.contentType(for: name), body)
         }
+    }
+
+    private func viewerAnswer(identity: String, host: String) -> [String: String] {
+        ["url": "ws://\(host):\(livekitPort)", "token": tokens.make(identity: identity, room: "porthole", canPublish: false, ttl: Self.viewerTokenTTL)]
     }
 
     private func guestToken(_ token: String, client: String?, hostHeader: String) -> HTTPResponse {
@@ -343,6 +345,15 @@ public struct WebRoutes {
         if name.hasSuffix(".png") { return "image/png" }
         if name.hasSuffix(".webmanifest") { return "application/manifest+json" }
         return "application/octet-stream"
+    }
+
+    static func ownHost(acceptedOn address: String?, lan: () -> String?) -> String? {
+        let host = bareHost(address ?? "")
+        if let ip = parseDottedQuad(host) { return ip == 0 ? nil : host }
+        guard let bytes = parseIPv6(host), bytes.contains(where: { $0 != 0 }) else { return nil }
+        if let ip = mappedIPv4(bytes) { return ownHost(acceptedOn: dottedQuad(ip), lan: lan) }
+        if bytes[0] == 0xfe && bytes[1] & 0xc0 == 0x80 { return lan() }
+        return "[\(host)]"
     }
 
     public static func hostname(from header: String) -> String {

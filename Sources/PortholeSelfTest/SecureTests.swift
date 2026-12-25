@@ -22,16 +22,18 @@ func pairOverRoutes(_ routes: WebRoutes, code: String, device: String, name: Str
     return PairRun(start: start, finish: finish, reply: parsePairFinish(status: statusCode(finish), body: finish.body, key: key))
 }
 
-func deviceToken(_ routes: WebRoutes, device: String, secret: String, name: String = "air", host: String = "mini:7878") -> (response: HTTPResponse, reply: TokenReply) {
+func deviceToken(_ routes: WebRoutes, device: String, secret: String, name: String = "air", host: String = "mini:7878",
+                 acceptedOn: String? = "10.0.1.52") -> (response: HTTPResponse, reply: TokenReply) {
     guard let req = tokenRequest(hostAddress: host, credential: .device(id: device, secret: secret), name: name) else {
         return (HTTPResponse("500 x", "text/plain", ""), .refused("no request"))
     }
     let target = req.url.path + "?" + (req.url.query ?? "")
-    let r = routes.respond(to: rawGet(target, host: host))
+    let r = routes.respond(to: rawGet(target, host: host), acceptedOn: acceptedOn)
     return (r, parseTokenReply(status: statusCode(r), body: r.body, openKey: req.openKey))
 }
 
 func secureTests() {
+    sealedAddressTests()
     let device = "0123456789abcdef"
     guard let a = PairExchange.begin(code: "123456", device: device), let b = PairExchange.begin(code: "123 456", device: device) else {
         check("pair exchange: both sides can begin", false); return
@@ -87,4 +89,41 @@ func secureTests() {
     expect("token reply: an answer sealed under another key is refused",
            parseTokenReply(status: 200, body: good, openKey: SymmetricKey(size: .bits256)),
            .refused("The answer didn't come from the Mac this one is paired with."))
+}
+
+private func sealedAddressTests() {
+    let device = "0123456789abcdef"
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent("porthole-sealed-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let store = TrustStore(directory: dir)
+    let secret = store.pair(id: device, name: "Air") ?? ""
+    var routes = WebRoutes(password: "pw-123", livekitPort: 7880, tokens: AccessToken(apiKey: "k", apiSecret: "s"), webRoot: nil,
+                           hostName: "Mini", trust: store)
+    routes.shareAddresses = { ("10.0.1.52", nil) }
+
+    func sealedURL(host: String = "10.0.1.52:7878", acceptedOn: String?) -> String? {
+        guard case .ok(let url, _) = deviceToken(routes, device: device, secret: secret, host: host, acceptedOn: acceptedOn).reply else { return nil }
+        return url
+    }
+    expect("sealed address: the Host header doesn't choose it", sealedURL(host: "other.example:7878", acceptedOn: "10.0.1.52"), "ws://10.0.1.52:7880")
+    let addresses: [(String, String)] = [
+        ("100.101.102.103", "ws://100.101.102.103:7880"), ("127.0.0.1", "ws://127.0.0.1:7880"), ("::ffff:10.0.1.60", "ws://10.0.1.60:7880"),
+        ("fd7a:115c:a1e0::9", "ws://[fd7a:115c:a1e0::9]:7880"), ("2001:db8::52%en0", "ws://[2001:db8::52]:7880"), ("::1", "ws://[::1]:7880"),
+        ("fe80::1%en0", "ws://10.0.1.52:7880"), ("febf::1", "ws://10.0.1.52:7880"),
+    ]
+    for (accepted, want) in addresses { expect("sealed address: accepted on \(accepted)", sealedURL(acceptedOn: accepted), want) }
+
+    for accepted in [nil, "", "unknown", "mini.local", "0.0.0.0", "::", "::ffff:0.0.0.0"] as [String?] {
+        let r = deviceToken(routes, device: device, secret: secret, acceptedOn: accepted).response
+        check("sealed address: accepted on \(accepted ?? "nothing") is an error without a token",
+              r.status == "500 Internal Server Error" && json(r.body)?.keys.sorted() == ["error"])
+    }
+    routes.shareAddresses = { (nil, "100.101.102.103") }
+    expect("sealed address: link-local without a local network address is an error",
+           deviceToken(routes, device: device, secret: secret, acceptedOn: "fe80::1%en0").response.status, "500 Internal Server Error")
+
+    let browser = routes.respond(to: rawGet("/token?pw=pw-123", host: "mini.local:7878"), acceptedOn: "10.0.1.52")
+    expect("browser address: a password answer keeps the name the browser used", json(browser.body)?["url"] as? String, "ws://mini.local:7880")
+    let unknown = routes.respond(to: rawGet("/token?pw=pw-123", host: "mini.local:7878"))
+    expect("browser address: a password answer needs no accepted address", json(unknown.body)?["url"] as? String, "ws://mini.local:7880")
 }
