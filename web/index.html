@@ -631,43 +631,51 @@ function onKey(e, down) {
   if (!winId || !room) return;
   if (down) unlockSound();
   if (!allowed()) { if (down && !e.repeat && !e.metaKey && !e.ctrlKey) viewOnly(); return; }
+  if (down && !guest && PC.isCopyShortcut(e, isMac)) clip.copying();
   const r = PC.keyMessages(e, down, isMac, winId, swallowedUp);
   if (r.prevent) e.preventDefault();
   for (const m of r.send) send(m);
 }
 window.addEventListener('keydown', e => onKey(e, true));
 window.addEventListener('keyup', e => onKey(e, false));
-let hostClip = null;
+const clip = PC.createClipboard();
+function showClip() { $('clip').style.display = clip.waiting() === null ? 'none' : 'inline-block'; }
 async function clipFromHost(text) {
   if (!PC.clipFits(text)) return;
-  hostClip = text;
-  try { await navigator.clipboard.writeText(text); toast('Copied from the Mac.'); return; } catch (_) {}
-  $('clip').style.display = 'inline-block';
+  clip.macCopied(text, document.hasFocus());
+  try { await navigator.clipboard.writeText(text); clip.taken(text); showClip(); toast('Copied from the Mac.'); return; } catch (_) {}
+  showClip();
   showBar(6000);
   toast('The Mac copied something. Click "Copy here" to get it on this computer.', true);
 }
 $('clip').addEventListener('click', e => {
   e.stopPropagation();
+  const text = clip.waiting();
   const ta = document.createElement('textarea');
-  ta.value = hostClip || ''; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
   document.body.appendChild(ta); ta.select();
   const ok = document.execCommand('copy');
   ta.remove();
-  $('clip').style.display = 'none';
+  if (ok) clip.taken(text);
+  showClip();
   toast(ok ? 'Copied to this computer.' : 'Copy failed.');
   video.focus();
 });
+window.addEventListener('blur', () => clip.left());
 window.addEventListener('paste', async e => {
   if (!winId || !allowed()) return;
   e.preventDefault();
-  const s = e.clipboardData.getData('text');
-  if (!room || !PC.clipFits(s)) return;
-  if (s !== hostClip) {
-    await room.localParticipant.sendText(s, { topic: PC.CLIP_TOPIC, destinationIdentities: ['host'] });
-    hostClip = s;
+  if (!room) return;
+  const text = e.clipboardData.getData('text');
+  const out = clip.paste(text, !!guest);
+  if (out.text) {
+    await room.localParticipant.sendText(text, { topic: PC.CLIP_TOPIC, destinationIdentities: ['host'] });
+    clip.sent(text);
     await new Promise(r => setTimeout(r, 150));
   }
-  for (const m of PC.pasteKeys(winId)) send(m);
+  showClip();
+  if (out.keys) for (const m of PC.pasteKeys(winId)) send(m);
+  if (out.unsure) toast('Pasted what the Mac copied. To paste from this computer, click "Copy here", then copy your text again.', true);
 });
 
 if (PC.isScreenId(winId)) $('fit').hidden = true;

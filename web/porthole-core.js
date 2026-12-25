@@ -189,6 +189,37 @@
     ];
   }
 
+  const isCopyShortcut = (e, isMac) => (isMac ? e.metaKey : e.ctrlKey) && (e.code === 'KeyC' || e.code === 'KeyX');
+
+  function createClipboard() {
+    let onMac = null, here = null, copied = null;
+    return {
+      waiting: () => copied && copied.text,
+      copying() { copied = { text: copied && copied.text, stale: here, away: false }; },
+      macCopied(text, focused) { onMac = text; copied = { text, stale: here, away: !focused }; },
+      taken(text) { here = text; copied = null; },
+      left() {
+        here = null;
+        if (copied && copied.text === null) copied = null;
+        if (copied) copied.away = true;
+      },
+      paste(text, guest) {
+        const fits = clipFits(text);
+        if (guest) return { text: fits, keys: fits, unsure: false };
+        here = text;
+        if (copied && text === copied.text) copied = null;
+        if (copied && (copied.stale === null || copied.stale === text)) {
+          const unsure = copied.stale === null && copied.away;
+          copied.stale = text;
+          return { text: false, keys: true, unsure };
+        }
+        if (text === '' || text === onMac) return { text: false, keys: true, unsure: false };
+        return { text: fits, keys: fits, unsure: false };
+      },
+      sent(text) { onMac = text; copied = null; },
+    };
+  }
+
   const AUDIO_TRACK = 'aud-mix';
 
   const isAudioTrack = (name) => name === AUDIO_TRACK;
@@ -385,5 +416,5 @@
     return { kind, address: host, label: ROUTE_LABELS[kind], text: `${ROUTE_LABELS[kind]} (${host})` };
   }
 
-  return { addressScope, routeKind, sameIPv6Subnet, selectedRoute, ROUTE_LABELS, THUMB_TOPIC, ICON_TOPIC, LOCKED_LIST, filterWindows, pickerNotice, countLabel, statusLine, staleIds, portalTitle, streamWindow, iconRequests, isScreen, isScreenId, randomUUID, ensureRandomUUID, AUDIO_TRACK, isAudioTrack, soundLabel, CLIP_TOPIC, CLIP_MAX_BYTES, clipFits, pasteKeys, KEYS, MODIFIER_CODES, MOVE_INTERVAL, PIXELS_PER_LINE, RETRY, mods, norm, btnOf, dragButton, countClick, shouldSendMove, scrollDelta, createPointer, keyMessages, retry, pickerStatus, windowLink, pickerLink, passwordInAddress, guestWindowLink, guestPickerLink, tokenPath, clientId, mayInput, askButton, guestNotice, linkRefusal, sizeLabel, reconnectDelay, RECONNECT_DELAYS, nextReconnectAttempt, STABLE_CONNECTION, hostReachable, LOCKED_CONTROL, UNLOCK_MAX, UNLOCK_WORKING, UNLOCK_HINT, UNLOCK_NO_ANSWER, UNLOCK_ANSWER_MS, isLockNotice, mayUnlock, unlockTypeable, unlockMessage, unlockOutcome };
+  return { addressScope, routeKind, sameIPv6Subnet, selectedRoute, ROUTE_LABELS, THUMB_TOPIC, ICON_TOPIC, LOCKED_LIST, filterWindows, pickerNotice, countLabel, statusLine, staleIds, portalTitle, streamWindow, iconRequests, isScreen, isScreenId, randomUUID, ensureRandomUUID, AUDIO_TRACK, isAudioTrack, soundLabel, CLIP_TOPIC, CLIP_MAX_BYTES, clipFits, pasteKeys, isCopyShortcut, createClipboard, KEYS, MODIFIER_CODES, MOVE_INTERVAL, PIXELS_PER_LINE, RETRY, mods, norm, btnOf, dragButton, countClick, shouldSendMove, scrollDelta, createPointer, keyMessages, retry, pickerStatus, windowLink, pickerLink, passwordInAddress, guestWindowLink, guestPickerLink, tokenPath, clientId, mayInput, askButton, guestNotice, linkRefusal, sizeLabel, reconnectDelay, RECONNECT_DELAYS, nextReconnectAttempt, STABLE_CONNECTION, hostReachable, LOCKED_CONTROL, UNLOCK_MAX, UNLOCK_WORKING, UNLOCK_HINT, UNLOCK_NO_ANSWER, UNLOCK_ANSWER_MS, isLockNotice, mayUnlock, unlockTypeable, unlockMessage, unlockOutcome };
 });
