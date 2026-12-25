@@ -218,7 +218,9 @@ function guestCid() {
 
 async function connect(pw) {
   setLink('Connecting…');
-  const r = await fetch(PC.tokenPath(share ? { share, cid: guestCid() } : { pw }));
+  const r = await fetch(PC.tokenPath(share ? { share, cid: guestCid() } : { pw })).catch(() => {
+    throw new Error("the Mac can't be reached. Is Porthole sharing on it? Check that it is awake and that this device is on the same network or on Tailscale.");
+  });
   if (share && r.status === 403) {
     const why = PC.linkRefusal(r.status, await r.json().catch(() => null)) || 'This link was refused.';
     sessionStorage.removeItem('reconnects');
@@ -270,7 +272,9 @@ async function connect(pw) {
   room.on(LK.RoomEvent.TrackSubscribed, trackArrived);
   room.on(LK.RoomEvent.TrackUnsubscribed, trackGone);
   room.on(LK.RoomEvent.Disconnected, (reason) => { if (connectedAt) scheduleReconnect(reason, Date.now() - connectedAt); });
-  await room.connect(url, token, { autoSubscribe: false });
+  await room.connect(url, token, { autoSubscribe: false }).catch(() => {
+    throw new Error('the Mac answered, but the connection for picture and input failed. Porthole may still be starting, or a firewall is blocking it. Try again in a moment.');
+  });
   connectedAt = Date.now();
   for (let i = 0; i < 50 && !room.remoteParticipants.get('host'); i++) await new Promise(r => setTimeout(r, 100));
   hostArrived(room.remoteParticipants.get('host'));
@@ -732,7 +736,7 @@ $('pwform').addEventListener('submit', e => { e.preventDefault(); $('pwform').hi
 
 function connectFailed(err) {
   if (sessionStorage.getItem('reconnects')) scheduleReconnect(0, 0);
-  else if (share) { listError = 'Could not connect: ' + err.message; if (winId) overlay('failed', listError); else render(); }
+  else if (share) { setLink('Not connected', 'bad'); listError = 'Could not connect: ' + err.message; if (winId) overlay('failed', listError); else render(); }
   else showPassword('Could not connect: ' + err.message);
 }
 
