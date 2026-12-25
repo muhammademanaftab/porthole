@@ -13,12 +13,23 @@ VERSION=$(version_of portholeVersion)
 BUILD=$(version_of portholeBuild)
 rm -rf dist && mkdir -p dist
 
+drop_build_rpaths() {
+  otool -l "$1" | sed -n 's/^ *path \(.*\) (offset [0-9]*)$/\1/p' | while IFS= read -r rpath; do
+    case "$rpath" in
+      @*|/usr/lib/*|/System/*) ;;
+      *) install_name_tool -delete_rpath "$rpath" "$1" ;;
+    esac
+  done
+}
+
 make_app() {
   local app="dist/$1.app" exe=$2 id=$3 agent=$4 icon=$5
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
   cp "assets/$icon.icns" "$app/Contents/Resources/AppIcon.icns"
   cp "$BIN/$exe" "$app/Contents/MacOS/$exe"
   cp "$BIN/porthole" "$app/Contents/MacOS/porthole"
+  drop_build_rpaths "$app/Contents/MacOS/$exe"
+  drop_build_rpaths "$app/Contents/MacOS/porthole"
   codesign --force --options runtime --timestamp=none -s "$SIGN_ID" "$app/Contents/MacOS/porthole"
   for fw in "$BIN"/*.framework; do [ -e "$fw" ] && cp -R "$fw" "$app/Contents/Frameworks/"; done
   install_name_tool -add_rpath @executable_path/../Frameworks "$app/Contents/MacOS/$exe" 2>/dev/null || true
@@ -65,6 +76,7 @@ cp LICENSE THIRD_PARTY.md "$APP/Contents/Resources/"
 TILEDST="$APP/Contents/Helpers/porthole-tile"
 mkdir -p "$(dirname "$TILEDST")"
 cp "$BIN/porthole-tile" "$TILEDST"
+drop_build_rpaths "$TILEDST"
 codesign --force --options runtime --timestamp=none -s "$SIGN_ID" "$TILEDST"
 
 chmod -R u+w "$APP"

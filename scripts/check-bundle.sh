@@ -87,6 +87,15 @@ for app in "$APP"; do
   expect "$(basename "$app") porthole refuses an unknown command" "$rc" "2"
 done
 
+stray=$(find "$APP" -type f | while IFS= read -r f; do
+  otool -l "$f" 2>/dev/null | sed -n 's/^ *path \(.*\) (offset [0-9]*)$/\1/p' | grep -v -e '^@' -e '^/usr/lib/' -e '^/System/' | sed "s|^|${f#"$APP"/}: |"
+done)
+if [ -z "$stray" ]; then pass "no program looks for libraries outside the app and the system"; else fail "no program looks for libraries outside the app and the system: $stray"; fi
+needed=$(otool -L "$APP/Contents/MacOS/porthole-host" | sed -n 's|^[[:space:]]*@rpath/\(.*\) (compatibility.*|\1|p')
+missing=$(for lib in $needed; do [ -f "$APP/Contents/Frameworks/$lib" ] || echo "$lib"; done)
+if [ -n "$needed" ] && [ -z "$missing" ]; then pass "every library the app links is in Contents/Frameworks"; else fail "every library the app links is in Contents/Frameworks (missing: $missing)"; fi
+if otool -l "$APP/Contents/MacOS/porthole-host" | grep -q 'path @executable_path/../Frameworks '; then pass "the app looks in Contents/Frameworks"; else fail "the app looks in Contents/Frameworks"; fi
+
 for app in "$APP"; do
   if codesign --verify --deep --strict "$app" 2>/dev/null; then pass "codesign --verify --deep --strict $app"; else fail "codesign --verify --deep --strict $app"; fi
 done
