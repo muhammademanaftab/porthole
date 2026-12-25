@@ -52,6 +52,8 @@ final class HostRoom: NSObject, RoomDelegate {
     private(set) var controlling: Set<String> = []
     private(set) var asking: [String: ShareLink] = [:]
     private var guestsSeen: Set<String> = []
+    private var guestRequests = GuestRequestLimit()
+    private var guestListing: (at: Double, windows: Task<[WindowInfo], Error>)?
     private var trackSender = TrackPlanSender()
     private var trackRetry: Task<Void, Never>?
     private(set) var isConnected = false
@@ -202,6 +204,7 @@ final class HostRoom: NSObject, RoomDelegate {
                 self.controlling.remove(who)
                 self.asking[who] = nil
                 self.guestsSeen.remove(who)
+                self.guestRequests.left(who)
                 self.onGuestsChanged?()
             }
             await self.updateTrackPermissions()
@@ -238,14 +241,14 @@ final class HostRoom: NSObject, RoomDelegate {
                 }
                 return
             }
+            guard guestRequests.allows(m.t, from: who, now: ProcessInfo.processInfo.systemUptime) else { return }
             if m.t == .ask { await guestAsked(who, link); return }
         }
         switch m.t {
         case .list:
             var reply = Message(.windows)
-            Power.wakeDisplay()
             do {
-                let windows = try await WindowCatalog.list()
+                let windows = try await guest == nil ? listWindows() : listWindowsForGuests()
                 reply.list = guest.map { guestWindowMatches($0) ? GuestAccess.visible(windows, link: $0) : [] } ?? (screenEntries(for: who) + windows)
                 if windows.isEmpty, Session.isScreenLocked {
                     Log.info("screen is locked; no windows to list")
@@ -309,6 +312,19 @@ final class HostRoom: NSObject, RoomDelegate {
         default:
             break
         }
+    }
+
+    private func listWindows() async throws -> [WindowInfo] {
+        Power.wakeDisplay()
+        return try await WindowCatalog.list()
+    }
+
+    private func listWindowsForGuests() async throws -> [WindowInfo] {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let last = guestListing, now - last.at < GuestRequestLimit.interval { return try await last.windows.value }
+        let windows = Task { try await listWindows() }
+        guestListing = (now, windows)
+        return try await windows.value
     }
 
     private func open(_ id: UInt32, by who: String, screen: CGSize?, prefs: StreamPrefs) async {

@@ -117,6 +117,22 @@ public struct GuestPace: Equatable, Sendable {
     }
 }
 
+public struct GuestRequestLimit: Equatable, Sendable {
+    public static let interval: Double = 0.8
+    private var servedAt: [String: [Message.Kind: Double]] = [:]
+
+    public init() {}
+
+    public mutating func allows(_ kind: Message.Kind, from who: String, now: Double) -> Bool {
+        guard kind == .list || kind == .open else { return true }
+        if let at = servedAt[who]?[kind], now - at < Self.interval { return false }
+        servedAt[who, default: [:]][kind] = now
+        return true
+    }
+
+    public mutating func left(_ who: String) { servedAt[who] = nil }
+}
+
 public extension PortholeEventTag {
     static func isInjected(_ userData: Int64) -> Bool { userData == value }
 

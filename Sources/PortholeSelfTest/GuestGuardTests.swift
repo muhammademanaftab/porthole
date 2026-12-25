@@ -13,6 +13,7 @@ func guestGuardTests() {
     guestPaceTests()
     guestModifierTests()
     guestPasteTests()
+    guestRequestLimitTests()
 }
 
 private func injectedTextTests() {
@@ -235,4 +236,23 @@ private func guestPasteTests() {
     check("guest clipboard: until it sends its text again", clip.mayPaste("guest-a", changeCount: 8))
     clip.received(from: "guest-b", changeCount: 9)
     check("guest clipboard: the last guest to send text is the one who may paste", clip.mayPaste("guest-b", changeCount: 9) && !clip.mayPaste("guest-a", changeCount: 9))
+}
+
+private func guestRequestLimitTests() {
+    var limit = GuestRequestLimit()
+    check("guest requests: the first list is answered", limit.allows(.list, from: "g", now: 100))
+    check("guest requests: an open right after it too, as the page sends both", limit.allows(.open, from: "g", now: 100))
+    check("guest requests: a second list at once is not", !limit.allows(.list, from: "g", now: 100.1))
+    check("guest requests: another guest has its own allowance", limit.allows(.list, from: "h", now: 100.1))
+    var page = GuestRequestLimit()
+    check("guest requests: every try of the page's own retry gets through, even when some arrive early",
+          (0..<10).allSatisfy { page.allows(.list, from: "g", now: 200 + Double($0) - ($0 % 2 == 1 ? 0.1 : 0)) })
+    var flood = GuestRequestLimit()
+    expect("guest requests: a flood of 1000 a second for ten seconds is answered about once a second",
+           (0..<10_000).filter { flood.allows(.list, from: "g", now: 300 + Double($0) / 1000) }.count, 13)
+    for kind in [Message.Kind.key, .mouse, .close, .ask, .thumb] {
+        check("guest requests: \(kind.rawValue) isn't limited here", flood.allows(kind, from: "g", now: 310) && flood.allows(kind, from: "g", now: 310))
+    }
+    flood.left("g")
+    check("guest requests: a guest who left is forgotten", flood.allows(.list, from: "g", now: 310))
 }
