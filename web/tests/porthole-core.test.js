@@ -121,18 +121,22 @@ test('btnOf maps DOM buttons to the protocol: left 0, right 1, middle 2', () => 
   assert.equal(btnOf({ button: 1 }), 2);
 });
 
-test('btnOf ignores Back and Forward buttons instead of clicking', () => {
-  assert.equal(btnOf({ button: 3 }), null);
-  assert.equal(btnOf({ button: 4 }), null);
+test('btnOf sends Back and Forward as their plain button numbers, like the Mac viewer', () => {
+  assert.equal(btnOf({ button: 3 }), 3);
+  assert.equal(btnOf({ button: 4 }), 4);
   assert.equal(btnOf({ button: -1 }), null);
+  assert.equal(btnOf({ button: 5 }), null);
 });
 
-test('dragButton reads the held buttons: right wins, then middle, then left', () => {
+test('dragButton reads the held buttons: right wins, then middle, left, Back and Forward', () => {
   assert.equal(dragButton(1), 0);
   assert.equal(dragButton(2), 1);
   assert.equal(dragButton(4), 2);
   assert.equal(dragButton(4 | 2 | 1), 1);
   assert.equal(dragButton(4 | 1), 2);
+  assert.equal(dragButton(8), 3);
+  assert.equal(dragButton(16), 4);
+  assert.equal(dragButton(16 | 8 | 1), 0);
 });
 
 test('countClick counts quick nearby presses as double and triple clicks', () => {
@@ -187,12 +191,23 @@ test('pointer: press in the picture sends a reliable down with click count and m
   assert.equal(p.held, 1);
 });
 
-test('pointer: press on the letterbox bar or with Back/Forward is ignored and holds nothing', () => {
+test('pointer: press on the letterbox bar is ignored and holds nothing', () => {
   const p = createPointer(7, true);
   assert.deepEqual(p.down(pev(0, 400, 50), geom, 1000), []);
-  assert.deepEqual(p.down(pev(3, 400, 300), geom, 1000), []);
-  assert.deepEqual(p.up(pev(3, 400, 300), geom), []);
   assert.equal(p.held, 0);
+});
+
+test('pointer: Back and Forward press, drag and release with their own numbers', () => {
+  for (const button of [3, 4]) {
+    const p = createPointer(7, true);
+    const buttons = 1 << button;
+    const sent = [
+      ...p.down(pev(button, 400, 300, { buttons }), geom, 1000),
+      ...p.move(pev(-1, 420, 300, { buttons }), geom, 1100),
+      ...p.up(pev(button, 420, 300, { buttons: 0 }), geom),
+    ];
+    assert.deepEqual(kinds(sent), [['down', button], ['drag', button], ['up', button]]);
+  }
 });
 
 test('pointer: release is skipped unless a button is held, and clamps outside the picture', () => {

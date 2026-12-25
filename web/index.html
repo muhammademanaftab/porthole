@@ -604,6 +604,7 @@ video.addEventListener('contextmenu', e => e.preventDefault());
 function sendMouse(out, e) {
   for (const o of out) send(o.msg, o.reliable);
   if (out.some(o => o.msg.kind === 'down')) video.setPointerCapture(e.pointerId);
+  if (out.length) e.preventDefault();
 }
 video.addEventListener('pointerdown', e => {
   unlockSound();
@@ -611,7 +612,6 @@ video.addEventListener('pointerdown', e => {
   const out = pointer.down(e, geom(), performance.now()); if (!out.length) return;
   video.focus();
   sendMouse(out, e);
-  e.preventDefault();
 });
 video.addEventListener('pointerup', e => {
   if (allowed()) sendMouse(pointer.up(e, geom()), e);

@@ -31,11 +31,11 @@
     return (x < 0 || y < 0 || x > 1 || y > 1) ? null : { x, y };
   }
 
-  const btnOf = (e) => e.button === 0 ? 0 : e.button === 2 ? 1 : e.button === 1 ? 2 : null;
+  const btnOf = (e) => [0, 2, 1, 3, 4][e.button] ?? null;
 
   const bit = (btn) => 1 << btn;
 
-  const dragButton = (held) => [1, 2, 0].find(btn => held & bit(btn));
+  const dragButton = (held) => [1, 2, 0, 3, 4].find(btn => held & bit(btn));
 
   function countClick(prev, now, x, y) {
     const near = Math.abs(x - prev.x) < 5 && Math.abs(y - prev.y) < 5;
@@ -65,7 +65,7 @@
     }
     function letGo(which, p, m) {
       held &= ~which;
-      return [0, 1, 2].filter(btn => which & bit(btn)).map(btn => mouse('up', btn, p, { clicks: clicks[btn].count, mods: m }));
+      return [0, 1, 2, 3, 4].filter(btn => which & bit(btn)).map(btn => mouse('up', btn, p, { clicks: clicks[btn].count, mods: m }));
     }
     return {
       get held() { return held; },
