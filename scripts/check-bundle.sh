@@ -31,7 +31,7 @@ expect "porthole-view help runs" "$?" "0"
 expect "porthole-view ls without a host is a usage error" "$?" "2"
 "$APP/Contents/MacOS/porthole-host" pair >/dev/null 2>&1
 expect "porthole-host routes viewer commands (pair without a host is a usage error)" "$?" "2"
-if "$APP/Contents/MacOS/porthole-host" help 2>/dev/null | grep -q "usage: porthole-view"; then pass "porthole-host help lists the viewer commands too"; else fail "porthole-host help lists the viewer commands too"; fi
+if "$APP/Contents/MacOS/porthole-host" help 2>/dev/null | grep -q "^  machines "; then pass "porthole-host help lists the viewer commands too"; else fail "porthole-host help lists the viewer commands too"; fi
 
 AGENT="$APP/Contents/Library/LaunchAgents/io.github.muhammademanaftab.porthole.watchdog.plist"
 aplist() { plutil -extract "$1" raw -o - "$AGENT" 2>/dev/null || echo "<missing>"; }

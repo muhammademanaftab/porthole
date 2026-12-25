@@ -370,15 +370,15 @@ public enum HostPairCommand: Equatable, Sendable {
 }
 
 public let hostUsage = """
-usage: porthole-host [command]
-  (no command)     run Porthole (the viewer, and the host while Share this Mac is on)
-  paircode         print this Mac's current pairing code (asks the running host; works over SSH)
+usage: porthole <command>, on the Mac you share
+  paircode         print this Mac's current pairing code (asks the running Porthole; works over SSH)
   devices          print this Mac's device ID and the Macs paired with it
   unpair <name|id> forget a paired Mac; it loses access immediately
 """
 
 public func hostPairCommand(_ args: [String]) -> HostPairCommand {
     guard let first = args.first else { return .app }
+    if ["paircode", "devices", "unpair"].contains(first), args.contains("--help") { return .usage(error: nil) }
     switch first {
     case "paircode": return args.count == 1 ? .paircode : .usage(error: "paircode takes no arguments")
     case "devices": return args.count == 1 ? .devices : .usage(error: "devices takes no arguments")
@@ -403,20 +403,22 @@ public enum ViewerCommand: Equatable, Sendable {
 }
 
 public let viewerUsage = """
-usage: porthole-view [command]
-  (no command)        open Porthole
-  <host> [password]   open Porthole and connect to host
+usage: porthole <command>, on the Mac you view from
   request <host>      ask the host to show a pairing code for this Mac
   pair <host> <code>  pair with the host using the code it shows; this Mac may view it from then on
   machines [--json]   Porthole hosts on the tailnet and the local network
   ls <host> [--json]  the host's windows (uses the saved pairing or password)
   open <host> <windowID|title>  open Porthole on one window
   recent [n]          recent portals, or reopen entry n
+
+Only the app itself takes these: /Applications/Porthole.app/Contents/MacOS/porthole-host
+  <host> [password]   open Porthole and connect to host
   gallery [screen]    show one screen with sample data and no network, for design review
 """
 
 public func viewerCommand(_ args: [String]) -> ViewerCommand {
     guard let first = args.first else { return .app }
+    if args.contains("--help"), AppCommand.route(args, invokedAs: "") == .viewer { return .usage(error: nil) }
     switch first {
     case "request":
         guard args.count == 2 else { return args.count == 1 ? .usage(error: "request needs a host") : .app }
@@ -431,9 +433,8 @@ public func viewerCommand(_ args: [String]) -> ViewerCommand {
         return .machines(json: !rest.isEmpty)
     case "ls", "list":
         let rest = Array(args.dropFirst())
-        let hosts = rest.filter { $0 != "--json" }
-        guard hosts.count == 1, !hosts[0].hasPrefix("-") else { return .usage(error: "ls needs a host") }
-        return .list(host: hosts[0], json: rest.contains("--json"))
+        if let problem = lsProblem(rest) { return .usage(error: problem) }
+        return .list(host: rest.first { $0 != "--json" }!, json: rest.contains("--json"))
     case "open":
         guard args.count == 3, !args[2].trimmingCharacters(in: .whitespaces).isEmpty else {
             return .usage(error: "open needs a host and a window ID or part of its title")

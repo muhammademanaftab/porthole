@@ -5,7 +5,7 @@ import PortholeCore
 @MainActor
 enum ViewerTools {
     nonisolated static func fail(_ s: String) {
-        FileHandle.standardError.write(Data("porthole-view: \(s)\n".utf8))
+        FileHandle.standardError.write(Data("porthole: \(s)\n".utf8))
     }
 
     nonisolated static func finish(_ code: Int32) -> Never {
@@ -70,7 +70,7 @@ enum ViewerTools {
     static func withWindows(_ host: String, unlock: UnlockEnv.Request? = nil, _ then: @escaping @MainActor (String, [WindowInfo]) -> Void) -> Never {
         let address = resolve(host)
         guard let (cred, hostID) = PasswordStore.credential(for: address) else {
-            fail("no saved pairing or password for \(address). Pair first: porthole-view request \(address)")
+            fail("no saved pairing or password for \(address). Pair first: porthole request \(address)")
             finish(1)
         }
         runLoop(timeout: UnlockEnv.cliTimeout(unlock), "waiting for \(address)'s window list") {
@@ -159,7 +159,7 @@ enum ViewerTools {
             case .found(let w):
                 launch(address, w)
             case .none:
-                fail("no window on \(address) matches \"\(target)\". porthole-view ls \(address) lists them.")
+                fail("no window on \(address) matches \"\(target)\". porthole ls \(address) lists them.")
                 finish(1)
             case .ambiguous(let many):
                 fail("\(many.count) windows match \"\(target)\"; use the window ID:")
@@ -182,7 +182,7 @@ enum ViewerTools {
         let entry = list[n - 1]
         withWindows(entry.host) { address, windows in
             guard let w = RecentPortals.match(entry, in: windows) else {
-                fail("\(entry.app) — \(entry.title) isn't open on \(entry.hostName) any more. porthole-view ls \(address) lists what is.")
+                fail("\(entry.app) — \(entry.title) isn't open on \(entry.hostName) any more. porthole ls \(address) lists what is.")
                 finish(1)
             }
             launch(address, w)

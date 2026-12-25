@@ -38,7 +38,7 @@ enum HostCLI {
     }
 
     private static func fail(_ s: String) {
-        FileHandle.standardError.write(Data("porthole-host: \(s)\n".utf8))
+        FileHandle.standardError.write(Data("porthole: \(s)\n".utf8))
     }
 
     private static func note(_ s: String) {
@@ -117,7 +117,7 @@ enum HostCLI {
             print("Unpaired \(d.name) (\(d.id)). Porthole isn't running, so there was nothing to disconnect.")
             return 0
         case .none:
-            fail("No paired Mac matches \"\(who)\". See porthole-host devices.")
+            fail("No paired Mac matches \"\(who)\". porthole devices lists them.")
             return 1
         case .ambiguous(let list):
             fail("Several paired Macs match \"\(who)\"; use the device ID:")

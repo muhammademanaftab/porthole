@@ -84,6 +84,7 @@ public enum CLITool: String, Equatable, Sendable { case host = "porthole-host", 
 
 public enum CLICommand: Equatable, Sendable {
     case help(error: String?)
+    case usage(String)
     case version
     case env(setOnly: Bool, json: Bool)
     case doctor(DoctorOptions)
@@ -101,12 +102,14 @@ usage: porthole <command> [options]
 Diagnostics
   doctor [--quick] [--windows] [--json]   check this Mac: roles, permissions, host, watchdog, ports, Tailscale, Bonjour, pairing, Stage, recent problems
   log [tail|-f|grep RE|path|--stats] [-n N] [-c category] [-l level] [-r role] [--since 30s|10m|2h] [--json]
+                                          categories: \(LogCategory.allCases.map(\.rawValue).joined(separator: " "))
+                                          levels: debug info warn error
   trail [minutes] [--since dur] [--all] [--json]   one timeline of the events that matter
   why-quit [n]                            why the last n runs of Porthole (sharing this Mac) ended
   report [--out path] [--since dur] [--no-logs] [--no-system] [--no-trust] [description]
                                           zip logs, samples and readouts to ~/Desktop; nothing is uploaded
   env [--set] [--json]                    every PORTHOLE_* flag with its meaning, default and current value
-  version
+  version                                 the version of this command and of the running Porthole
 
 Sharing (asks the running Porthole, with Share this Mac on)
   share [window] [--control] [--wifi] [--ttl dur] [--json]
@@ -122,15 +125,35 @@ Viewing (runs Porthole's viewer)
   recent [n]                              recent portals, or reopen entry n
 
 Pairing
-  paircode | devices | unpair <name|id>   (this Mac as host)
-  request <host> | pair <host> <code>     (this Mac as viewer)
+  paircode                                this Mac's current pairing code (asks the running Porthole)
+  devices                                 this Mac's device ID and the Macs that may view it
+  unpair <name|id>                        forget a paired Mac; it loses access immediately
+  request <host>                          ask another Mac to show a pairing code for this one
+  pair <host> <code>                      pair with it, using the code it shows
 
-Log categories: \(LogCategory.allCases.map(\.rawValue).joined(separator: " ")). Levels: debug info warn error.
+porthole <command> --help shows one command.
 """
+
+func commandUsage(_ command: String) -> String? {
+    var out: [String] = []
+    var inside = false
+    for line in cliUsage.split(separator: "\n", omittingEmptySubsequences: false) {
+        if line.hasPrefix("   ") {
+            if inside { out.append(String(repeating: " ", count: 14) + line) }
+            continue
+        }
+        inside = line.hasPrefix("  \(command) ")
+        if inside { out.append((out.isEmpty ? "usage: porthole " : "       porthole ") + line.dropFirst(2)) }
+    }
+    return out.isEmpty ? nil : out.joined(separator: "\n")
+}
+
+let commandAliases = ["logs": "log", "whyquit": "why-quit"]
 
 public func parseCLI(_ args: [String]) -> CLICommand {
     guard let first = args.first else { return .help(error: nil) }
     let rest = Array(args.dropFirst())
+    if rest.contains("--help") || rest == ["-h"], let usage = commandUsage(commandAliases[first] ?? first) { return .usage(usage) }
     switch first {
     case "help", "-h", "--help": return .help(error: nil)
     case "version", "--version", "-v": return rest.isEmpty ? .version : .help(error: "version takes no arguments")
@@ -152,8 +175,7 @@ public func parseCLI(_ args: [String]) -> CLICommand {
     case "machines":
         return rest.allSatisfy({ $0 == "--json" }) ? .forward(.viewer, args) : .help(error: "machines takes only --json")
     case "ls":
-        let positional = rest.filter { $0 != "--json" }
-        return positional.count == 1 ? .forward(.viewer, args) : .help(error: "ls needs a host")
+        return lsProblem(rest).map { .help(error: $0) } ?? .forward(.viewer, args)
     case "open":
         return rest.count == 2 ? .forward(.viewer, args) : .help(error: "open needs a host and a window ID or part of its title")
     case "recent":
@@ -163,6 +185,12 @@ public func parseCLI(_ args: [String]) -> CLICommand {
     default:
         return .help(error: "unknown command \"\(first)\"")
     }
+}
+
+func lsProblem(_ args: [String]) -> String? {
+    let others = args.filter { $0 != "--json" }
+    if let option = others.first(where: { $0.hasPrefix("-") }) { return "ls: unknown option \(option)" }
+    return others.count == 1 ? nil : "ls needs a host"
 }
 
 func parseShare(_ args: [String]) -> CLICommand {

@@ -15,6 +15,9 @@ case .help(let error):
         print(cliUsage)
         code = 0
     }
+case .usage(let text):
+    print(text)
+    code = 0
 case .version: code = VersionCommand.run()
 case .env(let setOnly, let json): code = EnvCommand.run(setOnly: setOnly, json: json)
 case .doctor(let o): code = DoctorCommand.run(o)

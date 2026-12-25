@@ -151,12 +151,12 @@ private func durationTests() {
     expect("duration: empty is refused", parseDuration(""), nil)
     expect("duration: a unit alone is refused", parseDuration("m"), nil)
     expect("duration: negative is refused", parseDuration("-5"), nil)
-    expect("format duration: seconds", formatDuration(42), "42s")
     expect("duration: a huge number stops at a century", parseDuration("1e300"), longestDuration)
     expect("duration: a huge number with a unit stops at a century", parseDuration("99999999999999999999w"), longestDuration)
-    expect("format duration: minutes", formatDuration(192), "3m 12s")
+    expect("format duration: seconds", formatDuration(42), "42s")
     expect("format duration: the longest duration", formatDuration(longestDuration), "36500d 0h")
     expect("log time: a century ago can be written", LogTime.format(at("2026-11-04T10:00:00Z").addingTimeInterval(-longestDuration), milliseconds: false), "1926-11-29T10:00:00Z")
+    expect("format duration: minutes", formatDuration(192), "3m 12s")
     expect("format duration: hours", formatDuration(3 * 3600 + 5 * 60), "3h 05m")
     expect("format duration: days", formatDuration(2 * 86400 + 3 * 3600), "2d 3h")
 }
@@ -198,10 +198,10 @@ private func cliParseTests() {
     expect("cli: trail 10 --all", parseCLI(["trail", "10", "--all"]), .trail(t))
     var ts = TrailOptions(); ts.window = 7200
     expect("cli: trail --since 2h", parseCLI(["trail", "--since", "2h"]), .trail(ts))
-    expect("cli: trail refuses a word", parseCLI(["trail", "lots"]), .help(error: "trail: \"lots\" isn't a number of minutes"))
     var th = TrailOptions(); th.window = longestDuration
     expect("cli: trail 1e300 stops at a century", parseCLI(["trail", "1e300"]), .trail(th))
     expect("cli: trail --since 1e300 stops at a century", parseCLI(["trail", "--since", "1e300"]), .trail(th))
+    expect("cli: trail refuses a word", parseCLI(["trail", "lots"]), .help(error: "trail: \"lots\" isn't a number of minutes"))
 
     expect("cli: why-quit defaults to 3", parseCLI(["why-quit"]), .whyQuit(3))
     expect("cli: why-quit 10", parseCLI(["why-quit", "10"]), .whyQuit(10))
@@ -217,13 +217,27 @@ private func cliParseTests() {
     expect("cli: machines goes to the viewer", parseCLI(["machines", "--json"]), .forward(.viewer, ["machines", "--json"]))
     expect("cli: ls goes to the viewer", parseCLI(["ls", "mini"]), .forward(.viewer, ["ls", "mini"]))
     expect("cli: ls needs a host", parseCLI(["ls"]), .help(error: "ls needs a host"))
+    expect("cli: ls names an unknown option", parseCLI(["ls", "mini", "--jsn"]), .help(error: "ls: unknown option --jsn"))
     expect("cli: open goes to the viewer", parseCLI(["open", "mini", "Safari"]), .forward(.viewer, ["open", "mini", "Safari"]))
     expect("cli: open needs two words", parseCLI(["open", "mini"]), .help(error: "open needs a host and a window ID or part of its title"))
     expect("cli: recent goes to the viewer", parseCLI(["recent"]), .forward(.viewer, ["recent"]))
     expect("cli: recent 2 goes to the viewer", parseCLI(["recent", "2"]), .forward(.viewer, ["recent", "2"]))
     expect("cli: recent 0 is refused", parseCLI(["recent", "0"]), .help(error: "recent takes an entry number (1 is the newest)"))
     expect("cli: an unknown command is refused", parseCLI(["frobnicate"]), .help(error: "unknown command \"frobnicate\""))
-    check("cli: usage lists every command", ["doctor", "log", "trail", "why-quit", "report", "env", "version", "machines", "ls", "open", "recent"].allSatisfy { cliUsage.contains("\n  \($0)") })
+    check("cli: usage lists every command", ["doctor", "log", "trail", "why-quit", "report", "env", "version", "machines", "ls", "open", "recent",
+                                             "share", "paircode", "devices", "unpair", "request", "pair"].allSatisfy { cliUsage.contains("\n  \($0)") })
+    for command in ["doctor", "log", "logs", "trail", "why-quit", "whyquit", "report", "env", "version", "share", "machines", "ls", "open", "recent",
+                    "paircode", "devices", "unpair", "request", "pair"] {
+        let name = ["logs": "log", "whyquit": "why-quit"][command] ?? command
+        guard case .usage(let text) = parseCLI([command, "--help"]) else { check("cli: \(command) --help prints its usage", false); continue }
+        check("cli: \(command) --help prints its usage alone", text.hasPrefix("usage: porthole \(name)") && !text.contains("Diagnostics") && text.count < cliUsage.count / 2)
+    }
+    expect("cli: --help after other arguments", parseCLI(["ls", "mini", "--help"]), parseCLI(["ls", "--help"]))
+    expect("cli: -h alone is --help", parseCLI(["trail", "-h"]), parseCLI(["trail", "--help"]))
+    var gh = LogOptions(); gh.mode = .grep("-h")
+    expect("cli: log grep can look for -h", parseCLI(["log", "grep", "-h"]), .log(gh))
+    check("cli: share --help covers making and revoking links", { if case .usage(let t) = parseCLI(["share", "--help"]) { return t.contains("--control") && t.contains("--revoke") }; return false }())
+    expect("cli: an unknown command with --help is still unknown", parseCLI(["frobnicate", "--help"]), .help(error: "unknown command \"frobnicate\""))
 }
 
 private let mixed = [
@@ -684,6 +698,17 @@ private func viewerToolCommandTests() {
     expect("viewer command: ls", viewerCommand(["ls", "mini", "--json"]), .list(host: "mini", json: true))
     expect("viewer command: list is ls", viewerCommand(["list", "mini"]), .list(host: "mini", json: false))
     expect("viewer command: ls without a host", viewerCommand(["ls"]), .usage(error: "ls needs a host"))
+    expect("viewer command: ls names an unknown option", viewerCommand(["ls", "mini", "--jsn"]), .usage(error: "ls: unknown option --jsn"))
+    for command in ["request", "pair", "machines", "ls", "open", "recent"] {
+        expect("viewer command: \(command) --help", viewerCommand([command, "--help"]), .usage(error: nil))
+    }
+    for command in ["paircode", "devices", "unpair"] {
+        expect("host command: \(command) --help", hostPairCommand([command, "--help"]), .usage(error: nil))
+    }
+    for usage in [hostUsage, viewerUsage] {
+        check("app usage: names the porthole command, or the app's own path", usage.hasPrefix("usage: porthole ") && !usage.contains("porthole-view")
+            && usage.components(separatedBy: "porthole-host").count == usage.components(separatedBy: "/Applications/Porthole.app/Contents/MacOS/porthole-host").count)
+    }
     expect("viewer command: open", viewerCommand(["open", "mini", "Safari"]), .open(host: "mini", target: "Safari"))
     expect("viewer command: open without a window", viewerCommand(["open", "mini"]), .usage(error: "open needs a host and a window ID or part of its title"))
     expect("viewer command: recent", viewerCommand(["recent"]), .recent(nil))

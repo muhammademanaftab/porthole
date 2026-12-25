@@ -19,7 +19,7 @@ enum ViewerCLI {
     }
 
     private static func fail(_ s: String) {
-        FileHandle.standardError.write(Data("porthole-view: \(s)\n".utf8))
+        FileHandle.standardError.write(Data("porthole: \(s)\n".utf8))
     }
 
     private static func wait<T>(_ work: @escaping @Sendable () async -> T) -> T {
@@ -40,11 +40,11 @@ enum ViewerCLI {
         switch wait({ await HostDiscovery.requestPairing(address: host, device: device, name: name) }) {
         case .shown(let hostName):
             print("\(hostName) is showing a pairing code for this Mac (\(name)).")
-            print("Type it with: porthole-view pair \(host) <code>")
-            print("On a Mac with no screen, run porthole-host paircode there to see it.")
+            print("Type it with: porthole pair \(host) <code>")
+            print("On a Mac with no screen, run porthole paircode there to see it.")
             return 0
         case .older:
-            fail("\(host) runs an older Porthole without pairing requests. Choose Pair a New Viewer… on it, then porthole-view pair \(host) <code>.")
+            fail("\(host) runs an older Porthole without pairing requests. Choose Pair a New Viewer… on it, then porthole pair \(host) <code>.")
             return 1
         case .refused(let why):
             fail(why)
