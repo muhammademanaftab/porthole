@@ -20,6 +20,11 @@ if [ "$too_new" = 1 ]; then
   exit 1
 fi
 
+if [ ! -f "$APP/Contents/Resources/licences/livekit-server.txt" ]; then
+  echo "Not packaged. The bundled livekit-server came without its licence texts; build one with scripts/build-livekit.sh and pass its path as LIVEKIT_SERVER to scripts/bundle.sh." >&2
+  exit 1
+fi
+
 NAME="Porthole-$VERSION.zip"
 rm -f "dist/$NAME" "dist/$NAME.sha256"
 ditto -c -k --sequesterRsrc --keepParent "$APP" "dist/$NAME"

@@ -60,6 +60,22 @@ if [ -z "$extra" ]; then pass "web holds only servable files"; else fail "web ho
 for f in LICENSE THIRD_PARTY.md; do
   if cmp -s "$APP/Contents/Resources/$f" "$f"; then pass "$f is bundled"; else fail "$f is bundled"; fi
 done
+TEXTS="$APP/Contents/Resources/licences"
+has_text() { if grep -qs "$3" "$TEXTS/$2"; then pass "the licence of $1 is bundled"; else fail "the licence of $1 is bundled"; fi }
+has_text "the LiveKit Swift SDK" livekit-swift-sdk.txt "TERMS AND CONDITIONS FOR USE"
+has_text "nanopb" livekit-swift-sdk.txt "Petteri Aimonen"
+has_text "livekit-client" livekit-client.txt "TERMS AND CONDITIONS FOR USE"
+has_text "WebRTC" webrtc.md "The WebRTC project authors"
+has_text "the LiveKit FFI" livekit-ffi.txt "TERMS AND CONDITIONS FOR USE"
+if [ -f "$TEXTS/livekit-server.txt" ]; then
+  has_text "livekit-server" livekit-server.txt "^=== livekit-server "
+  has_text "Go" livekit-server.txt "^=== Go go"
+  modules=$(LC_ALL=C grep -a $'^dep\t' "$APP/Contents/MacOS/livekit-server" | awk '{ print $2, $3 }' | sort -u)
+  unlicensed=$(while IFS= read -r module; do grep -qF "=== $module: " "$TEXTS/livekit-server.txt" || echo "$module"; done <<< "$modules")
+  if [ -n "$modules" ] && [ -z "$unlicensed" ]; then pass "the licence of every Go module in livekit-server is bundled"; else fail "the licence of every Go module in livekit-server is bundled (missing: $unlicensed)"; fi
+else
+  echo "NOTE  livekit-server came without its licence texts; scripts/package.sh will not package this app"
+fi
 if [ -z "$(find "$APP" ! -perm -u+w 2>/dev/null)" ]; then pass "every file is writable by its owner, so the quarantine flag can be removed"; else fail "every file is writable by its owner, so the quarantine flag can be removed"; fi
 
 if [ -x "$APP/Contents/MacOS/livekit-server" ]; then pass "livekit-server is executable"; else fail "livekit-server is executable"; fi
