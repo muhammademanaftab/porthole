@@ -12,7 +12,7 @@ enum LaunchHandOff {
         }
         let target = others.first?.bundleURL ?? own
         let say = others.isEmpty ? "opening \(target.path) through Launch Services" : "Porthole is already running (pid \(others[0].processIdentifier)); handing over to it"
-        FileHandle.standardError.write(Data("porthole-host: \(say)\n".utf8))
+        FileHandle.standardError.write(Data("Porthole: \(say)\n".utf8))
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.activates = true
         let flag = Flag()
@@ -25,7 +25,7 @@ enum LaunchHandOff {
         let deadline = Date().addingTimeInterval(15)
         while !flag.done && Date() < deadline { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
         if let error = flag.error {
-            FileHandle.standardError.write(Data("porthole-host: could not open \(target.path): \(error)\n".utf8))
+            FileHandle.standardError.write(Data("Porthole: could not open \(target.path): \(error)\n".utf8))
             exit(1)
         }
         exit(0)

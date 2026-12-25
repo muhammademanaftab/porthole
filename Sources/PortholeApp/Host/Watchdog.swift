@@ -209,7 +209,7 @@ enum WatchdogRunner {
         let limit = WatchdogMonitor.hangLimit(from: ProcessInfo.processInfo.environment[WatchdogMonitor.hangEnvKey])
         var monitor = WatchdogMonitor(hangLimit: limit)
         HostFiles.writeWatchdogPid()
-        Log.info("watchdog started (pid \(getpid()), app \(app.path), hang limit \(Int(limit)) s)", .watchdog)
+        Log.info("watchdog started (pid \(getpid()), app \(app.path), hang limit \(limit) s)", .watchdog)
         while true {
             let beat = HostFiles.readHeartbeat()
             let host = WatchdogMonitor.pickHost(Processes.hosts(executable: exe), heartbeat: beat)
