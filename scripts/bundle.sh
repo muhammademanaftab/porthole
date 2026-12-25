@@ -7,7 +7,7 @@ SIGN_ID=${SIGN_ID:-"-"}
 LK=${LIVEKIT_SERVER:-$(command -v livekit-server || true)}
 if [ -z "$LK" ] || [ ! -x "$LK" ]; then echo "livekit-server not found: brew install livekit, or set LIVEKIT_SERVER to its path" >&2; exit 1; fi
 swift build ${SWIFT_JOBS:+-j "$SWIFT_JOBS"} -c "$CONFIG" --arch arm64
-BIN=.build/arm64-apple-macosx/$CONFIG
+BIN=$(swift build -c "$CONFIG" --arch arm64 --show-bin-path)
 version_of() { sed -n "s/^public let $1 = \"\(.*\)\"\$/\1/p" Sources/PortholeCore/CLICommand.swift; }
 VERSION=$(version_of portholeVersion)
 BUILD=$(version_of portholeBuild)
