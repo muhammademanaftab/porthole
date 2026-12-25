@@ -66,13 +66,31 @@ func modifierTests() {
 
 func mouseTests() {
     expect("mouse button: 0 left, 1 right, 2 center", [0, 1, 2].map(MouseMapping.button), [.left, .right, .center])
-    expect("mouse button: unknown indexes fall back to left", [3, -1].map(MouseMapping.button), [.left, .left])
+    expect("mouse button: back and forward keep their numbers", [3, 4].map { MouseMapping.button($0).rawValue }, [3, 4])
+    expect("mouse button: impossible indexes fall back to left", [32, -1].map(MouseMapping.button), [.left, .left])
+    for number in 0...5 {
+        let sent = ViewerInput.mouseMessage(win: 3, kind: .down, button: number, at: .zero, mods: 0, clickCount: 1).message
+        let read = Message.decode(sent.encoded())
+        expect("mouse button: \(number) arrives as \(number)", read.map(MouseMapping.number), number)
+        expect("mouse button: a 0.1.0 host reads \(number) as \(min(number, 2))", read?.btn, min(number, 2))
+    }
+    var odd = Message(.mouse); odd.btn = 0; odd.code = 3
+    expect("mouse button: a stray code never changes a left click", MouseMapping.number(odd), 0)
+    odd.btn = 2; odd.code = 500
+    expect("mouse button: an impossible number stays the middle button", MouseMapping.number(odd), 2)
+    odd.btn = nil; odd.code = nil
+    expect("mouse button: none given is left", MouseMapping.number(odd), 0)
+    for (kind, want) in [(Message.MouseKind.down, CGEventType.otherMouseDown), (.up, .otherMouseUp), (.drag, .otherMouseDragged), (.move, .mouseMoved)] {
+        expect("mouse event: \(kind.rawValue) with the back button", MouseMapping.eventType(kind, button: 3), want)
+    }
+    let back = CGEvent(mouseEventSource: nil, mouseType: MouseMapping.eventType(.down, button: 3), mouseCursorPosition: .zero, mouseButton: MouseMapping.button(3))
+    expect("mouse event: the back button's number is in the event", back?.getIntegerValueField(.mouseEventButtonNumber), 3)
 
     let table: [(Message.MouseKind, Int, CGEventType)] = [
         (.down, 0, .leftMouseDown), (.down, 1, .rightMouseDown), (.down, 2, .otherMouseDown),
         (.up, 0, .leftMouseUp), (.up, 1, .rightMouseUp), (.up, 2, .otherMouseUp),
         (.drag, 0, .leftMouseDragged), (.drag, 1, .rightMouseDragged), (.drag, 2, .otherMouseDragged),
-        (.move, 0, .mouseMoved), (.move, 1, .mouseMoved), (.down, 7, .leftMouseDown),
+        (.move, 0, .mouseMoved), (.move, 1, .mouseMoved), (.down, 32, .leftMouseDown),
     ]
     for (kind, btn, want) in table {
         expect("mouse event: \(kind.rawValue) button \(btn)", MouseMapping.eventType(kind, button: btn), want)

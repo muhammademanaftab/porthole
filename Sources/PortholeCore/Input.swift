@@ -34,14 +34,22 @@ public extension Modifiers {
 
 public enum MouseMapping {
     public static func button(_ btn: Int) -> CGMouseButton {
-        btn == 1 ? .right : (btn == 2 ? .center : .left)
+        btn == 1 ? .right : (isOther(btn) ? CGMouseButton(rawValue: UInt32(btn)) ?? .center : .left)
+    }
+
+    static func isOther(_ btn: Int) -> Bool { (2...31).contains(btn) }
+
+    public static func number(_ m: Message) -> Int {
+        let btn = m.btn ?? 0
+        guard btn == 2, let code = m.code, isOther(Int(code)) else { return btn }
+        return Int(code)
     }
 
     public static func eventType(_ kind: Message.MouseKind, button btn: Int) -> CGEventType {
         switch kind {
-        case .down: return btn == 1 ? .rightMouseDown : (btn == 2 ? .otherMouseDown : .leftMouseDown)
-        case .up: return btn == 1 ? .rightMouseUp : (btn == 2 ? .otherMouseUp : .leftMouseUp)
-        case .drag: return btn == 1 ? .rightMouseDragged : (btn == 2 ? .otherMouseDragged : .leftMouseDragged)
+        case .down: return btn == 1 ? .rightMouseDown : (isOther(btn) ? .otherMouseDown : .leftMouseDown)
+        case .up: return btn == 1 ? .rightMouseUp : (isOther(btn) ? .otherMouseUp : .leftMouseUp)
+        case .drag: return btn == 1 ? .rightMouseDragged : (isOther(btn) ? .otherMouseDragged : .leftMouseDragged)
         case .move: return .mouseMoved
         }
     }
@@ -90,7 +98,8 @@ public enum ViewerInput {
     public static func mouseMessage(win: UInt32, kind: Message.MouseKind, button: Int, at p: CGPoint, mods: UInt32,
                                     clickCount: Int) -> (message: Message, reliable: Bool) {
         var m = Message(.mouse)
-        m.win = win; m.kind = kind; m.btn = button; m.x = p.x; m.y = p.y; m.mods = mods
+        m.win = win; m.kind = kind; m.btn = min(button, 2); m.x = p.x; m.y = p.y; m.mods = mods
+        if button > 2 { m.code = UInt16(button) }
         if MouseMapping.carriesClicks(kind) { m.clicks = clickCount }
         return (m, MouseMapping.isReliable(kind))
     }
