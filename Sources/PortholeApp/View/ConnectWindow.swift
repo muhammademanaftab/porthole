@@ -2,11 +2,13 @@ import AppKit
 import PortholeCore
 
 @MainActor
-final class ConnectWindow: NSWindow, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate {
+final class ConnectWindow: NSWindow, NSTextFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     var onSubmit: ((_ address: String, _ name: String?, _ secret: String?) -> Void)?
     var onRequestPairing: ((_ address: String, _ name: String?) -> Void)?
     var onRefresh: (() -> Void)?
     var onCancel: (() -> Void)?
+    var onClose: (() -> Void)?
+    var onForget: ((_ host: DiscoveredHost, _ address: String) -> Void)?
     var onRecent: ((RecentPortal) -> Void)?
     private let recentStrip = RecentStrip()
 
@@ -59,6 +61,9 @@ final class ConnectWindow: NSWindow, NSTextFieldDelegate, NSTableViewDataSource,
         table.delegate = self
         table.target = self
         table.doubleAction = #selector(doubleClicked)
+        let rowMenu = NSMenu()
+        rowMenu.delegate = self
+        table.menu = rowMenu
         table.backgroundColor = .clear
         let scroll = NSScrollView()
         scroll.documentView = table
@@ -150,7 +155,7 @@ final class ConnectWindow: NSWindow, NSTextFieldDelegate, NSTableViewDataSource,
             root.bottomAnchor.constraint(equalTo: background.bottomAnchor),
         ])
         contentView = background
-        setStatus(found: 0, scanning: true)
+        setStatus(found: 0, scanning: true, problem: nil)
         center()
     }
 
@@ -166,19 +171,19 @@ final class ConnectWindow: NSWindow, NSTextFieldDelegate, NSTableViewDataSource,
         didSet { cancelButton.title = cancelQuits ? "Quit" : "Cancel" }
     }
 
-    private func setStatus(found: Int, scanning: Bool) {
-        status.stringValue = connectStatus(found: found, scanning: scanning)
+    private func setStatus(found: Int, scanning: Bool, problem: BrowseProblem?) {
+        status.stringValue = connectStatus(found: found, scanning: scanning, problem: problem)
         spinner.isHidden = !scanning
         if scanning { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
     }
 
-    func show(_ hosts: [DiscoveredHost], scanning: Bool, preferTailscale: Bool, hasAccess: (DiscoveredHost, String) -> Bool = { _, _ in true }) {
+    func show(_ hosts: [DiscoveredHost], scanning: Bool, problem: BrowseProblem? = nil, preferTailscale: Bool, hasAccess: (DiscoveredHost, String) -> Bool = { _, _ in true }) {
         let current = address.stringValue
         rows = hosts.map { h in
             let addr = h.address(preferTailscale: preferTailscale)
             return (h, addr, hasAccess(h, addr))
         }
-        setStatus(found: hosts.filter { $0.status != .notFound }.count, scanning: scanning)
+        setStatus(found: hosts.filter { $0.status != .notFound }.count, scanning: scanning, problem: problem)
         table.reloadData()
         if let i = rows.firstIndex(where: { $0.address == current }) {
             table.selectRowIndexes([i], byExtendingSelection: false)
@@ -216,6 +221,17 @@ final class ConnectWindow: NSWindow, NSTextFieldDelegate, NSTableViewDataSource,
     @objc private func doubleClicked() {
         guard rows.indices.contains(table.clickedRow) else { return }
         submit()
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard rows.indices.contains(table.clickedRow), rows[table.clickedRow].trusted else { return }
+        menu.addItem(withTitle: "Forget This Mac…", action: #selector(forgetClicked), keyEquivalent: "").target = self
+    }
+
+    @objc private func forgetClicked() {
+        guard rows.indices.contains(table.clickedRow) else { return }
+        onForget?(rows[table.clickedRow].host, rows[table.clickedRow].address)
     }
 
     @objc private func refreshClicked() { onRefresh?() }
@@ -280,6 +296,7 @@ final class ConnectWindow: NSWindow, NSTextFieldDelegate, NSTableViewDataSource,
     override func close() {
         endSheetIfAny()
         super.close()
+        onClose?()
     }
 
     func showError(_ text: String) {

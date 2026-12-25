@@ -90,8 +90,14 @@ public extension HostBadge {
     }
 }
 
-public func connectStatus(found: Int, scanning: Bool) -> String {
+public func connectStatus(found: Int, scanning: Bool, problem: BrowseProblem? = nil) -> String {
     if scanning && found == 0 { return "Looking for Macs…" }
+    if found == 0, let problem {
+        switch problem {
+        case .denied: return "Porthole isn’t allowed to look for Macs on this network. Allow it in System Settings › Privacy & Security › Local Network."
+        case .failed: return "Couldn’t look for Macs on this network. Trying again. You can also connect by address below."
+        }
+    }
     if found == 0 { return "No Macs found. On the other Mac, turn on Share this Mac in Porthole’s Settings, or connect by address below." }
     return "\(found) Mac\(found == 1 ? "" : "s") online\(scanning ? ", still looking…" : "")"
 }

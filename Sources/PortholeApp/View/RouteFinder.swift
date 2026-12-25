@@ -5,26 +5,57 @@ import PortholeCore
 
 @MainActor
 final class LocalSightings {
+    enum Use { case routes, connectWindow }
+
     static let shared = LocalSightings()
+    static let retryAfter: TimeInterval = 5
+    var onChange: (() -> Void)?
+    private(set) var hosts: [DiscoveredHost] = []
+    private(set) var problem: BrowseProblem?
+    private var uses: Set<Use> = []
     private var browser: NWBrowser?
-    private var hosts: [DiscoveredHost] = []
+    private var retry: Task<Void, Never>?
     private var startedAt = Date()
 
-    func start() {
-        guard browser == nil else { return }
+    func start(_ use: Use) {
+        uses.insert(use)
+        if browser == nil { browse() }
+    }
+
+    func stop(_ use: Use) {
+        uses.remove(use)
+        guard uses.isEmpty else { return }
+        retry?.cancel()
+        browser?.cancel()
+        browser = nil
+        hosts = []
+        problem = nil
+    }
+
+    private func browse() {
+        retry?.cancel()
         let b = NWBrowser(for: .bonjourWithTXTRecord(type: portholeServiceType, domain: nil), using: .tcp)
-        b.browseResultsChangedHandler = { [weak self] results, _ in
+        b.browseResultsChangedHandler = { [weak self, weak b] results, _ in
             let found = results.compactMap { r -> DiscoveredHost? in
                 guard case .service(let name, _, _, _) = r.endpoint, case .bonjour(let txt) = r.metadata else { return nil }
                 return BonjourTXT.host(serviceName: name, txt: txt.dictionary)
             }
-            MainActor.assumeIsolated { self?.hosts = found }
-        }
-        b.stateUpdateHandler = { [weak self] state in
-            guard case .failed = state else { return }
             MainActor.assumeIsolated {
-                self?.browser?.cancel()
-                self?.browser = nil
+                guard let self, let b, self.browser === b else { return }
+                self.hosts = found
+                self.onChange?()
+            }
+        }
+        b.stateUpdateHandler = { [weak self, weak b] state in
+            MainActor.assumeIsolated {
+                guard let self, let b, self.browser === b else { return }
+                switch state {
+                case .ready:
+                    self.problem = nil
+                    self.onChange?()
+                case .failed(let error), .waiting(let error): self.failed(error)
+                default: break
+                }
             }
         }
         startedAt = Date()
@@ -32,8 +63,21 @@ final class LocalSightings {
         browser = b
     }
 
+    private func failed(_ error: NWError) {
+        VLog.warn("discovery: looking for Macs on this network failed: \(error)")
+        browser?.cancel()
+        browser = nil
+        hosts = []
+        if case .dns(let code) = error { problem = BrowseProblem(dnsError: code) } else { problem = .failed }
+        retry = Task {
+            try? await Task.sleep(nanoseconds: UInt64(Self.retryAfter * 1_000_000_000))
+            if !Task.isCancelled { browse() }
+        }
+        onChange?()
+    }
+
     func current(wait: TimeInterval, until found: ([DiscoveredHost]) -> Bool) async -> [DiscoveredHost] {
-        start()
+        start(.routes)
         let deadline = startedAt.addingTimeInterval(wait)
         while !found(hosts) && Date() < deadline && browser != nil { try? await Task.sleep(nanoseconds: 50_000_000) }
         return hosts
@@ -56,7 +100,7 @@ enum RouteFinder {
     }
 
     static func startBrowsingUnlessTailscaleOnly() {
-        if mode() != .tailscale { LocalSightings.shared.start() }
+        if mode() != .tailscale { LocalSightings.shared.start(.routes) }
     }
 
     static func plan(saved: String, hostID: String?, credential: ViewerCredential, mode: RouteMode) async -> [RouteCandidate] {

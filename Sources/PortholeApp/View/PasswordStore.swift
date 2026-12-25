@@ -55,11 +55,18 @@ enum PasswordStore {
         return true
     }
 
-    static func forgetPairing(hostID: String) {
-        KeychainCache.delete(secretKey(hostID))
+    static func forget(_ address: String) -> [String] {
         var t = trust
-        t.forget(id: hostID)
-        trust = t
+        var addresses = [address]
+        if let paired = t.host(forAddress: address) {
+            KeychainCache.delete(secretKey(paired.id))
+            t.forget(id: paired.id)
+            trust = t
+            addresses += paired.addresses
+        }
+        addresses.compactMap(savedPasswordKey).forEach(KeychainCache.delete)
+        knownHosts = forgetHosts(knownHosts, addresses: addresses)
+        return addresses
     }
 
     static func credential(for address: String) -> (ViewerCredential, hostID: String?)? {

@@ -1,5 +1,4 @@
 import Foundation
-import Network
 import PortholeCore
 
 @MainActor
@@ -7,23 +6,23 @@ final class HostDiscovery {
     var onChange: (() -> Void)?
     private(set) var scanning = false
     private(set) var tailscaleRunning = false
-    private var browser: NWBrowser?
-    private var bonjour: [DiscoveredHost] = []
     private var tailscale: [DiscoveredHost] = []
 
     var hosts: [DiscoveredHost] {
-        mergeHosts(PasswordStore.knownHosts.compactMap(\.asDiscovered) + otherMacs(bonjour + tailscale, thisMac: PasswordStore.device.id))
+        mergeHosts(PasswordStore.knownHosts.compactMap(\.asDiscovered) + otherMacs(LocalSightings.shared.hosts + tailscale, thisMac: PasswordStore.device.id))
     }
 
+    var problem: BrowseProblem? { LocalSightings.shared.problem }
+
     func start() {
-        if browser == nil { startBonjour() }
+        LocalSightings.shared.onChange = { [weak self] in self?.onChange?() }
+        LocalSightings.shared.start(.connectWindow)
         refresh()
     }
 
     func stop() {
-        browser?.cancel()
-        browser = nil
-        bonjour = []
+        LocalSightings.shared.onChange = nil
+        LocalSightings.shared.stop(.connectWindow)
     }
 
     func refresh() {
@@ -37,22 +36,6 @@ final class HostDiscovery {
             scanning = false
             onChange?()
         }
-    }
-
-    private func startBonjour() {
-        let b = NWBrowser(for: .bonjourWithTXTRecord(type: portholeServiceType, domain: nil), using: .tcp)
-        b.browseResultsChangedHandler = { [weak self] results, _ in
-            let hosts = results.compactMap { r -> DiscoveredHost? in
-                guard case .service(let name, _, _, _) = r.endpoint, case .bonjour(let txt) = r.metadata else { return nil }
-                return BonjourTXT.host(serviceName: name, txt: txt.dictionary)
-            }
-            MainActor.assumeIsolated {
-                self?.bonjour = hosts
-                self?.onChange?()
-            }
-        }
-        b.start(queue: .main)
-        browser = b
     }
 
     nonisolated static let tailscaleCLIs = ["/Applications/Tailscale.app/Contents/MacOS/Tailscale",

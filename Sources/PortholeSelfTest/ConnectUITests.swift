@@ -66,6 +66,16 @@ func connectUITests() {
 
     expect("connect status: scanning with nothing yet", connectStatus(found: 0, scanning: true), "Looking for Macs…")
     expect("connect status: nothing found", connectStatus(found: 0, scanning: false), "No Macs found. On the other Mac, turn on Share this Mac in Porthole’s Settings, or connect by address below.")
+    check("connect status: a refused Local Network permission says where to allow it",
+          connectStatus(found: 0, scanning: false, problem: .denied).contains("System Settings › Privacy & Security › Local Network"))
+    let remembered = [KnownHost(name: "Mini", address: "mini.local"), KnownHost(name: "Mini", address: "10.0.1.52:7878"), KnownHost(name: "Studio", address: "10.0.1.53")]
+    expect("forget: every address of that Mac goes, however it is written",
+           forgetHosts(remembered, addresses: ["MINI.local:7878", "10.0.1.52"]).map(\.address), ["10.0.1.53"])
+    expect("forget: another port is another host", forgetHosts(remembered, addresses: ["10.0.1.53:9000"]), remembered)
+    check("connect status: a failed search says so", connectStatus(found: 0, scanning: false, problem: .failed) != connectStatus(found: 0, scanning: false))
+    expect("connect status: while still looking, that comes first", connectStatus(found: 0, scanning: true, problem: .failed), "Looking for Macs…")
+    expect("connect status: Macs found another way are still counted", connectStatus(found: 1, scanning: false, problem: .denied), "1 Mac online")
+    expect("browse problem: the system's refusal code is a denied permission", [-65570, -65563].map { BrowseProblem(dnsError: $0) }, [.denied, .failed])
     expect("connect status: one Mac", connectStatus(found: 1, scanning: false), "1 Mac online")
     expect("connect status: several, still scanning", connectStatus(found: 3, scanning: true), "3 Macs online, still looking…")
 }

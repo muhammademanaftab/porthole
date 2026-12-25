@@ -215,7 +215,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         connectWindow = w
         discovery.onChange = { [weak self, weak w] in
             guard let self, let w else { return }
-            w.show(self.discovery.hosts, scanning: self.discovery.scanning, preferTailscale: self.discovery.tailscaleRunning,
+            w.show(self.discovery.hosts, scanning: self.discovery.scanning, problem: self.discovery.problem, preferTailscale: self.discovery.tailscaleRunning,
                    hasAccess: PasswordStore.hasAccess)
         }
         w.onRefresh = { [weak self] in self?.discovery.refresh() }
@@ -223,8 +223,9 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
             guard let self else { return }
             if self.connection == nil && self.hosting == nil { self.quitApp() }
             w?.close()
-            self.discovery.stop()
         }
+        w.onClose = { [weak self] in self?.discovery.stop() }
+        w.onForget = { [weak self] host, address in self?.forget(host, address: address) }
         w.onSubmit = { [weak self] address, name, secret in self?.submit(address: address, name: name, secret: secret) }
         w.onRequestPairing = { [weak self] address, name in self?.requestPairing(address: address, name: name) }
         w.onRecent = { [weak self] p in self?.reopenRecent(p) }
@@ -241,7 +242,6 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         if let c = connection, RecentPortals.sameHost(c.hostAddress, p.host) {
             pendingRecent = p
             connectWindow?.close()
-            discovery.stop()
             picker?.makeKeyAndOrderFront(nil)
             c.refresh()
             return
@@ -316,17 +316,42 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
 
     func startConnection(address: String, name: String?, credential: ViewerCredential, saved: Bool, hostID: String? = nil) {
         connectWindow?.close()
-        discovery.stop()
         connect(host: address, credential: credential, name: name, saved: saved, hostID: hostID)
     }
 
-    func connect(host: String, credential: ViewerCredential, name: String? = nil, saved: Bool = false, hostID: String? = nil) {
+    func forget(_ host: DiscoveredHost, address: String) {
+        guard let w = connectWindow else { return }
+        let alert = NSAlert()
+        alert.messageText = "Forget \(host.name)?"
+        alert.informativeText = "This Mac's pairing or saved password for \(host.name) is deleted. To connect again you need a new pairing code from that Mac."
+        alert.addButton(withTitle: "Forget")
+        alert.addButton(withTitle: "Cancel")
+        alert.beginSheetModal(for: w) { [weak self, weak w] answer in
+            guard let self, answer == .alertFirstButtonReturn else { return }
+            let addresses = PasswordStore.forget(address)
+            let gone = { (a: String) in addresses.contains { RecentPortals.sameHost($0, a) } }
+            if let c = self.connection, gone(c.hostAddress) {
+                self.leaveHost()
+                self.connection = nil
+                self.routeChanged(nil)
+                w?.cancelQuits = self.hosting == nil
+            }
+            if UserDefaults.standard.string(forKey: "host").map(gone) == true { UserDefaults.standard.removeObject(forKey: "host") }
+            self.discovery.onChange?()
+        }
+    }
+
+    func leaveHost() {
         for p in portals.values { p.close() }
         closeCompanions { _ in true }
         dismissedCompanions.removeAll()
-        hostName = name ?? host
         if let old = connection { Task { await old.disconnect() } }
         picker?.close()
+    }
+
+    func connect(host: String, credential: ViewerCredential, name: String? = nil, saved: Bool = false, hostID: String? = nil) {
+        leaveHost()
+        hostName = name ?? host
         let c = Connection(hostAddress: host, credential: credential, hostID: hostID, name: name)
         connection = c
         clip.applied(changeCount: NSPasteboard.general.changeCount)

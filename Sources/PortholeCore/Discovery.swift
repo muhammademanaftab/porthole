@@ -3,6 +3,12 @@ import Foundation
 public let portholeServiceType = "_porthole._tcp"
 public let portholeProtocolVersion = 1
 
+public enum BrowseProblem: Equatable, Sendable {
+    case denied, failed
+
+    public init(dnsError: Int32) { self = dnsError == -65570 ? .denied : .failed }
+}
+
 public func parseDottedQuad(_ s: String) -> UInt32? {
     let parts = s.split(separator: ".", omittingEmptySubsequences: false)
     guard parts.count == 4 else { return nil }
@@ -267,6 +273,11 @@ public struct KnownHost: Codable, Equatable, Sendable {
 public func savedPasswordKey(_ address: String) -> String? {
     guard let (host, port) = splitHostAddress(address) else { return nil }
     return "\(host.lowercased()):\(port)"
+}
+
+public func forgetHosts(_ list: [KnownHost], addresses: [String]) -> [KnownHost] {
+    let gone = addresses.compactMap(savedPasswordKey)
+    return list.filter { savedPasswordKey($0.address).map(gone.contains) != true }
 }
 
 public func rememberHost(_ list: [KnownHost], _ host: KnownHost, limit: Int = 10) -> [KnownHost] {
