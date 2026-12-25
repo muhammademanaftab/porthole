@@ -263,7 +263,7 @@ public enum ConnectFailure: LocalizedError, Equatable, Sendable {
         case .unreachable(let mac):
             return "Couldn't reach \(mac). Is Porthole sharing on that Mac? Check that it is awake and that both Macs are on the same network or on Tailscale."
         case .unproven(let mac):
-            return "\(mac) couldn't prove it is the Mac you paired with. Either that Mac no longer has this pairing, or another machine is using its address. To pair again, choose Connect to Host… and type the code that Mac shows on its own screen."
+            return "\(mac) couldn't prove it is the Mac you paired with. Either that Mac no longer has this pairing, or another machine is using its address. To pair again, choose Connect to a Mac… and type the code that Mac shows on its own screen."
         case .forwarded(let mac):
             return "\(mac) couldn't prove it is the Mac you paired with. Porthole doesn't support addresses that a router forwards to a Mac. Install Tailscale on both Macs and connect to that Mac's Tailscale address."
         case .noVideo(let mac):

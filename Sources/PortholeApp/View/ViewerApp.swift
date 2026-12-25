@@ -96,7 +96,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         appMenu.addItem(withTitle: "Settings…", action: #selector(showSettings as () -> Void), keyEquivalent: ",")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Show Windows on Host", action: #selector(showPicker), keyEquivalent: "0")
-        appMenu.addItem(withTitle: "Connect to Host…", action: #selector(connectToHost), keyEquivalent: "k")
+        appMenu.addItem(withTitle: "Connect to a Mac…", action: #selector(connectToHost), keyEquivalent: "k")
         let mute = appMenu.addItem(withTitle: "Mute Host Sound", action: #selector(toggleMute(_:)), keyEquivalent: "")
         mute.state = muted ? .on : .off
         muteItem = mute

@@ -61,7 +61,7 @@ final class PairingWindow: GuardedPanel, NSWindowDelegate {
             intro.stringValue = "Type this code on \(who.name) to let it view this Mac's windows from now on. Pairing is one way."
         } else {
             title = "Pair a New Viewer"
-            intro.stringValue = "On the other Mac, open Porthole, choose Connect to Host…, pick this Mac and type this code."
+            intro.stringValue = "On the other Mac, open Porthole, choose Connect to a Mac…, pick this Mac and type this code."
         }
         watch()
         if !isVisible { center() }
