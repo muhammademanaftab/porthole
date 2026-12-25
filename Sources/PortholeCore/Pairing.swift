@@ -74,20 +74,21 @@ public struct PairingCodes: Sendable {
     public enum State: Equatable, Sendable { case idle, active(code: String, secondsLeft: Int), used, expired, locked }
 
     public static let lifetime: TimeInterval = 120
-    public static let maxWrongTries = 5
+    public static let maxWrongTries = 3
+    public static let maxWrongGuesses = 5
     public static let requestWindow: TimeInterval = 600
     public static let maxRequests = 6
-    public static let maxRequestsPerDevice = 3
+    public static let maxRequestsPerSource = 3
 
     public enum RequestOutcome: Equatable, Sendable { case issued(String), same(String), busy(seconds: Int), throttled, paused(seconds: Int) }
 
     private var code: String?
     private var expires = Date.distantPast
-    private var wrong = 0
+    private var wrong: [String: Int] = [:]
     private var ended: State = .idle
     public private(set) var requester: PairRequester?
     private var requestTimes: [Date] = []
-    private var deviceRequestTimes: [String: [Date]] = [:]
+    private var sourceRequestTimes: [String: [Date]] = [:]
     private var fromOwner = false
     public var budget = GuessBudget()
 
@@ -103,7 +104,7 @@ public struct PairingCodes: Sendable {
         let c = String(format: "%06u", random() % 1_000_000)
         code = c
         expires = now.addingTimeInterval(Self.lifetime)
-        wrong = 0
+        wrong = [:]
         ended = .idle
         self.requester = requester
         self.fromOwner = fromOwner
@@ -116,7 +117,7 @@ public struct PairingCodes: Sendable {
         requester = nil
     }
 
-    public mutating func request(from who: PairRequester, now: Date,
+    public mutating func request(from who: PairRequester, source: String, now: Date,
                                  random: () -> UInt32 = { UInt32.random(in: 0..<1_000_000) }) -> RequestOutcome {
         expireIfDue(now)
         if let code, requester?.id == who.id {
@@ -127,11 +128,11 @@ public struct PairingCodes: Sendable {
         if let paused = budget.secondsPaused(now: now) { return .paused(seconds: paused) }
         let recent = { (times: [Date]) in times.filter { now.timeIntervalSince($0) < Self.requestWindow } }
         requestTimes = recent(requestTimes)
-        deviceRequestTimes = deviceRequestTimes.compactMapValues { let kept = recent($0); return kept.isEmpty ? nil : kept }
-        let mine = deviceRequestTimes[who.id] ?? []
-        guard mine.count < Self.maxRequestsPerDevice, requestTimes.count < Self.maxRequests else { return .throttled }
+        sourceRequestTimes = sourceRequestTimes.compactMapValues { let kept = recent($0); return kept.isEmpty ? nil : kept }
+        let mine = sourceRequestTimes[source] ?? []
+        guard mine.count < Self.maxRequestsPerSource, requestTimes.count < Self.maxRequests else { return .throttled }
         requestTimes.append(now)
-        deviceRequestTimes[who.id] = mine + [now]
+        sourceRequestTimes[source] = mine + [now]
         return .issued(makeCode(now: now, random: random, for: who, fromOwner: false))
     }
 
@@ -148,7 +149,7 @@ public struct PairingCodes: Sendable {
         return .active(code: code, secondsLeft: Int(expires.timeIntervalSince(now).rounded(.up)))
     }
 
-    public mutating func offer(device: String?, now: Date) -> (code: String?, refusal: Outcome?) {
+    public mutating func offer(device: String?, source: String, now: Date) -> (code: String?, refusal: Outcome?) {
         expireIfDue(now)
         guard let code else {
             switch ended {
@@ -158,17 +159,18 @@ public struct PairingCodes: Sendable {
             }
         }
         if let requester, requester.id != device { return (nil, .forOther(name: requester.name)) }
+        if wrong[source, default: 0] >= Self.maxWrongTries { return (nil, .locked) }
         if !fromOwner, let paused = budget.secondsPaused(now: now) { return (nil, .paused(seconds: paused)) }
         return (code, nil)
     }
 
-    public mutating func redeem(_ input: String, device: String? = nil, now: Date) -> Outcome {
-        let (code, refusal) = offer(device: device, now: now)
+    public mutating func redeem(_ input: String, device: String? = nil, source: String, now: Date) -> Outcome {
+        let (code, refusal) = offer(device: device, source: source, now: now)
         guard let code else { return refusal ?? .noCode }
-        return settle(matched: constantTimeEqual(normalizePairingCode(input), code), now: now)
+        return settle(matched: constantTimeEqual(normalizePairingCode(input), code), source: source, now: now)
     }
 
-    public mutating func settle(matched: Bool, now: Date) -> Outcome {
+    public mutating func settle(matched: Bool, source: String, now: Date) -> Outcome {
         guard code != nil else { return .noCode }
         if matched {
             self.code = nil
@@ -177,13 +179,14 @@ public struct PairingCodes: Sendable {
             return .accepted
         }
         budget.wrongGuess(now: now)
-        wrong += 1
-        guard wrong < Self.maxWrongTries else {
+        wrong[source, default: 0] += 1
+        let left = Self.maxWrongGuesses - wrong.values.reduce(0, +)
+        if left <= 0 {
             self.code = nil
             ended = .locked
-            return .locked
         }
-        return .wrong(left: Self.maxWrongTries - wrong)
+        let mine = min(left, Self.maxWrongTries - wrong[source, default: 0])
+        return mine > 0 ? .wrong(left: mine) : .locked
     }
 
     private mutating func expireIfDue(_ now: Date) {
@@ -245,9 +248,9 @@ public final class PairingDesk: @unchecked Sendable {
         return saving { $0.issue(now: clock(), random: random, for: $0.requester) }
     }
 
-    public func request(from who: PairRequester) -> PairingCodes.RequestOutcome {
+    public func request(from who: PairRequester, source: String) -> PairingCodes.RequestOutcome {
         lock.lock(); defer { lock.unlock() }
-        return codes.request(from: who, now: clock(), random: random)
+        return codes.request(from: who, source: source, now: clock(), random: random)
     }
 
     public func currentOrIssue() -> (code: String, requester: PairRequester?, secondsLeft: Int) {
@@ -272,38 +275,41 @@ public final class PairingDesk: @unchecked Sendable {
         return codes.state(now: clock())
     }
 
-    public func redeem(_ code: String, device: String? = nil) -> PairingCodes.Outcome {
+    public func redeem(_ code: String, device: String? = nil, source: String) -> PairingCodes.Outcome {
         lock.lock(); defer { lock.unlock() }
-        return saving { $0.redeem(code, device: device, now: clock()) }
+        return saving { $0.redeem(code, device: device, source: source, now: clock()) }
     }
 
     public enum Start { case share(String), refused(PairingCodes.Outcome), invalid }
 
     public static let maxPending = 8
-    private var pending: [String: (key: SymmetricKey, code: String)] = [:]
+    private var pending: [String: (device: String, key: SymmetricKey, code: String)] = [:]
 
-    public func start(device: String, viewerShare: String) -> Start {
+    public func start(device: String, viewerShare: String, source: String) -> Start {
         lock.lock(); defer { lock.unlock() }
-        let (code, refusal) = codes.offer(device: device, now: clock())
+        let (code, refusal) = codes.offer(device: device, source: source, now: clock())
         guard let code else { return .refused(refusal ?? .noCode) }
         guard let half = PairExchange.begin(code: code, device: device),
               let key = PairExchange.key(half, peer: viewerShare, device: device, viewerShare: viewerShare, hostShare: half.share) else { return .invalid }
-        if pending.count >= Self.maxPending { pending.removeAll() }
-        pending[device] = (key, code)
+        if pending[source] == nil, pending.count >= Self.maxPending { pending.removeAll() }
+        pending[source] = (device, key, code)
         return .share(half.share)
     }
 
-    public func finish(device: String, tag: String) -> (outcome: PairingCodes.Outcome, key: SymmetricKey?) {
+    public func finish(device: String, tag: String, source: String) -> (outcome: PairingCodes.Outcome, key: SymmetricKey?) {
         lock.lock(); defer { lock.unlock() }
-        guard let p = pending.removeValue(forKey: device) else { return (.noCode, nil) }
-        let (code, refusal) = codes.offer(device: device, now: clock())
+        let begun = pending.values.filter { $0.device == device }
+        guard !begun.isEmpty else { return (.noCode, nil) }
+        pending[source] = nil
+        let (code, refusal) = codes.offer(device: device, source: source, now: clock())
         guard let code else { return (refusal ?? .noCode, nil) }
-        guard code == p.code else { return (.expired, nil) }
-        let matched = PairExchange.tagMatches(tag, key: p.key, device: device)
+        let current = begun.filter { $0.code == code }
+        guard !current.isEmpty else { return (.expired, nil) }
+        let match = current.first { PairExchange.tagMatches(tag, key: $0.key, device: device) }
         let now = clock()
-        let outcome = saving { $0.settle(matched: matched, now: now) }
-        if outcome != .accepted { pending.removeAll() }
-        return (outcome, outcome == .accepted ? p.key : nil)
+        let outcome = saving { $0.settle(matched: match != nil, source: source, now: now) }
+        if outcome == .accepted { pending.removeAll() }
+        return (outcome, match?.key)
     }
 }
 

@@ -6,6 +6,30 @@ func rawGet(_ target: String, host: String = "mini:7878") -> String { "GET \(tar
 
 func statusCode(_ r: HTTPResponse) -> Int { Int(r.status.prefix(3)) ?? 0 }
 
+extension PairingCodes {
+    mutating func request(from who: PairRequester, now: Date, random: () -> UInt32 = { UInt32.random(in: 0..<1_000_000) }) -> RequestOutcome {
+        request(from: who, source: who.id, now: now, random: random)
+    }
+
+    mutating func redeem(_ input: String, device: String? = nil, now: Date) -> Outcome {
+        redeem(input, device: device, source: "10.0.0.5", now: now)
+    }
+
+    mutating func lockWithWrongGuesses(device: String? = nil, now: Date) {
+        for i in 0..<Self.maxWrongGuesses { _ = redeem("none", device: device, source: "10.0.1.\(i)", now: now) }
+    }
+}
+
+extension PairingDesk {
+    func request(from who: PairRequester) -> PairingCodes.RequestOutcome { request(from: who, source: who.id) }
+
+    func redeem(_ code: String, device: String? = nil) -> PairingCodes.Outcome { redeem(code, device: device, source: "10.0.0.5") }
+
+    func lockWithWrongGuesses(device: String) {
+        for i in 0..<PairingCodes.maxWrongGuesses { _ = redeem("none", device: device, source: "10.0.1.\(i)") }
+    }
+}
+
 struct PairRun {
     var start: HTTPResponse
     var finish: HTTPResponse?
@@ -13,12 +37,15 @@ struct PairRun {
     var error: String? { ((try? JSONSerialization.jsonObject(with: (finish ?? start).body)) as? [String: Any])?["error"] as? String }
 }
 
-func pairOverRoutes(_ routes: WebRoutes, code: String, device: String, name: String = "Air") -> PairRun {
+func pairOverRoutes(_ routes: WebRoutes, code: String, device: String, name: String = "Air", source: String = "10.0.0.5",
+                    finishFrom: String? = nil, between: () -> Void = {}) -> PairRun {
     guard let half = PairExchange.begin(code: code, device: device) else { return PairRun(start: HTTPResponse("500 x", "text/plain", "")) }
-    let start = routes.respond(to: rawGet("/pair/start?device=\(device)&name=\(name)&v=\(half.share)"))
+    let start = routes.respond(to: rawGet("/pair/start?device=\(device)&name=\(name)&v=\(half.share)"), source: source)
     guard let h = parsePairStart(status: statusCode(start), body: start.body).share,
           let key = PairExchange.key(half, peer: h, device: device, viewerShare: half.share, hostShare: h) else { return PairRun(start: start) }
-    let finish = routes.respond(to: rawGet("/pair/finish?device=\(device)&name=\(name)&tag=\(PairExchange.viewerTag(key: key, device: device))"))
+    between()
+    let finish = routes.respond(to: rawGet("/pair/finish?device=\(device)&name=\(name)&tag=\(PairExchange.viewerTag(key: key, device: device))"),
+                                source: finishFrom ?? source)
     return PairRun(start: start, finish: finish, reply: parsePairFinish(status: statusCode(finish), body: finish.body, key: key))
 }
 

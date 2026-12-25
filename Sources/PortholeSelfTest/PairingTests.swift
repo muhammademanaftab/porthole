@@ -37,23 +37,27 @@ func pairingTests() {
     var lock = PairingCodes()
     _ = lock.issue(now: t0, random: { 222_222 })
     var outcomes: [PairingCodes.Outcome] = []
-    for guess in ["000000", "222223", "", "22222", "abcdef"] { outcomes.append(lock.redeem(guess, now: t0)) }
-    expect("pairing: wrong tries count down then lock on the fifth",
-           outcomes, [.wrong(left: 4), .wrong(left: 3), .wrong(left: 2), .wrong(left: 1), .locked])
-    expect("pairing: after locking even the right code is refused", lock.redeem("222222", now: t0), .locked)
+    for guess in ["000000", "", "abcdef"] { outcomes.append(lock.redeem(guess, now: t0)) }
+    expect("pairing: wrong tries from one address count down to its own limit", outcomes, [.wrong(left: 2), .wrong(left: 1), .locked])
+    expect("pairing: that address can't try again, even with the right code", lock.redeem("222222", now: t0), .locked)
+    expect("pairing: the code stays active for others", lock.state(now: t0), .active(code: "222222", secondsLeft: 120))
+    outcomes = ["222223", "22222"].map { lock.redeem($0, source: "10.0.0.6", now: t0) }
+    expect("pairing: the fifth wrong try from anywhere ends the code", outcomes, [.wrong(left: 1), .locked])
+    expect("pairing: after locking even the right code is refused", lock.redeem("222222", source: "10.0.0.7", now: t0), .locked)
     expect("pairing: state after locking is locked", lock.state(now: t0), .locked)
 
     var again = PairingCodes()
     _ = again.issue(now: t0, random: { 333_333 })
-    for _ in 0..<4 { _ = again.redeem("999999", now: t0) }
+    for i in 0..<4 { _ = again.redeem("999999", source: "10.0.1.\(i)", now: t0) }
     expect("pairing: four wrong tries still leave the right code usable", again.redeem("333333", now: t0), .accepted)
 
     var reissue = PairingCodes()
     _ = reissue.issue(now: t0, random: { 444_444 })
-    for _ in 0..<5 { _ = reissue.redeem("000000", now: t0) }
+    reissue.lockWithWrongGuesses(now: t0)
+    for _ in 0..<3 { _ = reissue.redeem("000000", now: t0) }
     _ = reissue.issue(now: t0.addingTimeInterval(10), random: { 555_555 })
-    expect("pairing: a new code resets the wrong-try count", reissue.redeem("000000", now: t0.addingTimeInterval(10)), .wrong(left: 4))
-    expect("pairing: a new code replaces the old one", reissue.redeem("444444", now: t0.addingTimeInterval(10)), .wrong(left: 3))
+    expect("pairing: a new code resets the wrong-try count", reissue.redeem("000000", now: t0.addingTimeInterval(10)), .wrong(left: 2))
+    expect("pairing: a new code replaces the old one", reissue.redeem("444444", now: t0.addingTimeInterval(10)), .wrong(left: 1))
     expect("pairing: the new code works", reissue.redeem("555555", now: t0.addingTimeInterval(10)), .accepted)
     expect("pairing: a new code gets a fresh 120 s", { () -> PairingCodes.State in
         var c = PairingCodes(); _ = c.issue(now: t0, random: { 1 }); _ = c.issue(now: t0.addingTimeInterval(100), random: { 2 })
@@ -97,7 +101,7 @@ func pairingTests() {
     let lockCount = NSLock()
     for i in 0..<40 {
         DispatchQueue.global().async(group: group) {
-            let r = desk.redeem(i % 10 == 3 ? "000000" : "987654")
+            let r = desk.redeem(i % 10 == 3 ? "000000" : "987654", source: "10.0.1.\(i)")
             if r == .accepted { lockCount.lock(); accepted += 1; lockCount.unlock() }
         }
     }
@@ -129,7 +133,7 @@ func pairingTests() {
     _ = routeDesk.issue()
     let wrong = pairOverRoutes(routes, code: "111111", device: device)
     check("pair route: a wrong code is 403 and says how many tries are left",
-          wrong.finish?.status == "403 Forbidden" && wrong.error == "Wrong code. 4 tries left."
+          wrong.finish?.status == "403 Forbidden" && wrong.error == "Wrong code. 2 tries left."
           && !String(decoding: wrong.finish?.body ?? Data(), as: UTF8.self).contains("pw-123"))
     check("pair route: the start answer carries no secret and not the code",
           !String(decoding: wrong.start.body, as: UTF8.self).contains("246810") && body(wrong.start)?["secret"] == nil)
@@ -149,6 +153,7 @@ func pairingTests() {
     let late = pairOverRoutes(routes, code: "246810", device: device)
     check("pair route: an expired code is refused", late.start.status == "403 Forbidden" && late.error?.contains("expired") == true)
     clock = t0
+    pairingJunkTests(routes, routeDesk, device: device)
     _ = routeDesk.issue()
     let orphan = routes.respond(to: get("/pair/finish?device=\(device)&tag=00"))
     check("pair route: a finish without a start is refused and burns no try",
@@ -178,6 +183,44 @@ func pairingTests() {
            .refused("The answer didn't come from a Mac that knows the code. Nothing was paired."))
     expect("pair finish reply: 403 passes the host's message through",
            parsePairFinish(status: 403, body: Data(#"{"error":"Wrong code. 4 tries left."}"#.utf8), key: anyKey), .refused("Wrong code. 4 tries left."))
+}
+
+private func pairingJunkTests(_ routes: WebRoutes, _ desk: PairingDesk, device: String) {
+    func paired(_ run: PairRun) -> Bool { if case .paired = run.reply { return true }; return false }
+    let junk = "10.0.0.66"
+    let active = PairingCodes.State.active(code: "246810", secondsLeft: 120)
+
+    _ = desk.issue()
+    for i in 0..<20 { _ = pairOverRoutes(routes, code: "111111", device: String(format: "%016x", i), source: junk) }
+    expect("pair junk: twenty wrong codes from one address don't end the code", desk.state(), active)
+    expect("pair junk: that address has used up its tries", pairOverRoutes(routes, code: "246810", device: "aaaa000000000000", source: junk).start.status, "403 Forbidden")
+    check("pair junk: the other Mac may still mistype once", pairOverRoutes(routes, code: "246811", device: device).error == "Wrong code. 1 try left.")
+    check("pair junk: and then pairs", paired(pairOverRoutes(routes, code: "246810", device: device)))
+
+    _ = desk.issue()
+    for i in 0..<PairingCodes.maxWrongGuesses { _ = pairOverRoutes(routes, code: "111111", device: device, source: "10.0.1.\(i)") }
+    expect("pair junk: five wrong codes from anywhere still end the code", desk.state(), .locked)
+
+    _ = desk.issue()
+    let share = PairExchange.begin(code: "111111", device: device)?.share ?? ""
+    let interrupted = pairOverRoutes(routes, code: "246810", device: device, between: {
+        for i in 0..<20 { _ = routes.respond(to: rawGet("/pair/start?device=\(String(format: "%016x", i))&v=\(share)"), source: junk) }
+        _ = routes.respond(to: rawGet("/pair/start?device=\(device)&v=\(share)"), source: junk)
+        for _ in 0..<5 { _ = routes.respond(to: rawGet("/pair/finish?device=\(device)&tag=00"), source: junk) }
+    })
+    check("pair junk: starts and wrong tags from elsewhere don't disturb a pairing under way", paired(interrupted))
+
+    _ = desk.issue()
+    check("pair: a Mac whose address changes between the two steps still pairs",
+          paired(pairOverRoutes(routes, code: "246810", device: device, source: "fe80::5%en0", finishFrom: "10.0.0.5")))
+
+    _ = desk.issue()
+    for _ in 0..<20 { _ = routes.respond(to: rawGet("/pair/start?device=\(device)&v=\(share)"), source: junk) }
+    expect("pair junk: starts alone cost no tries", desk.state(), active)
+    expect("pair junk: one start gives one guess", (0..<3).map { _ in
+        (json(routes.respond(to: rawGet("/pair/finish?device=\(device)&tag=00"), source: junk).body)?["error"] as? String) ?? ""
+    }, ["Wrong code. 2 tries left.", pairMessage(.noCode)!, pairMessage(.noCode)!])
+    desk.cancel()
 }
 
 private extension PairingCodes {

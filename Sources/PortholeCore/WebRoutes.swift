@@ -146,11 +146,11 @@ public struct WebRoutes {
         case "/pair":
             return Self.json("400 Bad Request", ["error": "This copy of Porthole is too old to pair with \(hostName). Update it, or use the host's password."])
         case "/pair/start":
-            return pairStart(device: query["device"] ?? "", share: query["v"] ?? "")
+            return pairStart(device: query["device"] ?? "", share: query["v"] ?? "", source: source)
         case "/pair/finish":
-            return pairFinish(device: query["device"] ?? "", name: query["name"], tag: query["tag"] ?? "")
+            return pairFinish(device: query["device"] ?? "", name: query["name"], tag: query["tag"] ?? "", source: source)
         case "/pair/request":
-            return pairRequest(device: query["device"] ?? "", name: query["name"])
+            return pairRequest(device: query["device"] ?? "", name: query["name"], source: source)
         case "/favicon.ico":
             return HTTPResponse("204 No Content", "image/x-icon", Data())
         default:
@@ -217,20 +217,20 @@ public struct WebRoutes {
         return o
     }
 
-    private func pairStart(device: String, share: String) -> HTTPResponse {
+    private func pairStart(device: String, share: String, source: String) -> HTTPResponse {
         guard let pairing, trust != nil else { return HTTPResponse("404 Not Found", "text/plain", "not found") }
         guard DeviceIdentity.isValidID(device) else { return Self.json("400 Bad Request", ["error": "That isn't a Porthole device ID."]) }
-        switch pairing.start(device: device, viewerShare: share) {
+        switch pairing.start(device: device, viewerShare: share, source: source) {
         case .share(let h): return Self.json("200 OK", ["h": h, "host": hostName])
         case .refused(let outcome): return Self.json("403 Forbidden", ["error": pairMessage(outcome) ?? ""])
         case .invalid: return Self.json("400 Bad Request", ["error": "The pairing request was malformed."])
         }
     }
 
-    private func pairFinish(device: String, name: String?, tag: String) -> HTTPResponse {
+    private func pairFinish(device: String, name: String?, tag: String, source: String) -> HTTPResponse {
         guard let pairing, let trust else { return HTTPResponse("404 Not Found", "text/plain", "not found") }
         guard DeviceIdentity.isValidID(device) else { return Self.json("400 Bad Request", ["error": "That isn't a Porthole device ID."]) }
-        let (outcome, key) = pairing.finish(device: device, tag: tag)
+        let (outcome, key) = pairing.finish(device: device, tag: tag, source: source)
         guard outcome == .accepted, let key else { return Self.json("403 Forbidden", ["error": pairMessage(outcome) ?? ""]) }
         guard let secret = trust.pair(id: device, name: cleanDeviceName(name)) else {
             return Self.json("500 Internal Server Error", ["error": "The host couldn't save the pairing."])
@@ -241,11 +241,11 @@ public struct WebRoutes {
         return Self.json("200 OK", ["sealed": sealed])
     }
 
-    private func pairRequest(device: String, name: String?) -> HTTPResponse {
+    private func pairRequest(device: String, name: String?, source: String) -> HTTPResponse {
         guard let pairing, trust != nil else { return HTTPResponse("404 Not Found", "text/plain", "not found") }
         guard DeviceIdentity.isValidID(device) else { return Self.json("400 Bad Request", ["error": "That isn't a Porthole device ID."]) }
         let who = PairRequester(id: device, name: cleanDeviceName(name))
-        switch pairing.request(from: who) {
+        switch pairing.request(from: who, source: source) {
         case .throttled:
             return Self.json("429 Too Many Requests", ["error": "Too many pairing requests. Wait a few minutes and try again."])
         case .busy(let seconds):

@@ -215,7 +215,7 @@ private func requestStateTests() {
         _ = c.redeem("000000", device: viewerA, now: t0)
         _ = c.request(from: a, now: t0.addingTimeInterval(PairingCodes.lifetime), random: { 666_666 })
         return c.redeem("000000", device: viewerA, now: t0.addingTimeInterval(PairingCodes.lifetime))
-    }(), .wrong(left: 4))
+    }(), .wrong(left: 2))
 
     var flood = PairingCodes()
     var outcomes: [PairingCodes.RequestOutcome] = []
@@ -515,14 +515,14 @@ private func budgetTests() {
     let c = "cccccccccccccccc"
     var codes = PairingCodes()
     _ = codes.request(from: PairRequester(id: viewerA, name: "A"), now: t0, random: { 123_456 })
-    for _ in 0..<4 { _ = codes.redeem("000000", device: viewerA, now: t0) }
+    for i in 0..<4 { _ = codes.redeem("000000", device: viewerA, source: "10.0.1.\(i)", now: t0) }
     codes.cancel()
     _ = codes.request(from: PairRequester(id: viewerB, name: "B"), now: t0, random: { 123_456 })
-    for _ in 0..<4 { _ = codes.redeem("000000", device: viewerB, now: t0) }
+    for i in 0..<4 { _ = codes.redeem("000000", device: viewerB, source: "10.0.1.\(i)", now: t0) }
     codes.cancel()
     _ = codes.request(from: PairRequester(id: c, name: "C"), now: t0, random: { 123_456 })
     _ = codes.redeem("000000", device: c, now: t0)
-    expect("budget: wrong guesses add up across requested codes", codes.redeem("000000", device: c, now: t0), .wrong(left: 3))
+    expect("budget: wrong guesses add up across requested codes", codes.redeem("000000", device: c, now: t0), .wrong(left: 1))
     expect("budget: when paused even the right requested code is refused", codes.redeem("123456", device: c, now: t0), .paused(seconds: 60))
     expect("budget: a paused try does not burn the code", codes.state(now: t0), .active(code: "123456", secondsLeft: 120))
     expect("budget: after the pause the right code works", codes.redeem("123456", device: c, now: t0.addingTimeInterval(60)), .accepted)
@@ -534,7 +534,7 @@ private func budgetTests() {
     let desk = PairingDesk(clock: { t0 }, random: { 5 }, budgetFile: file)
     for who in [viewerA, viewerB] {
         _ = desk.request(from: PairRequester(id: who, name: "x"))
-        for _ in 0..<PairingCodes.maxWrongTries { _ = desk.redeem("999999", device: who) }
+        desk.lockWithWrongGuesses(device: who)
     }
     expect("budget file: written 0600", mode(file), 0o600)
     let restarted = PairingDesk(clock: { t0.addingTimeInterval(10) }, random: { 5 }, budgetFile: file)
@@ -662,7 +662,7 @@ private func pausedCodes(_ t0: Date) -> PairingCodes {
     let ids = ["1111111111111111", "2222222222222222", "3333333333333333"]
     for id in ids.prefix(2) {
         _ = codes.request(from: PairRequester(id: id, name: "x"), now: t0, random: { 424_242 })
-        for _ in 0..<PairingCodes.maxWrongTries { _ = codes.redeem("000000", device: id, now: t0) }
+        codes.lockWithWrongGuesses(device: id, now: t0)
     }
     return codes
 }
@@ -683,7 +683,7 @@ private func lockoutTests() {
 
     var hammered = pausedCodes(t0)
     _ = hammered.issue(now: t0, random: { 555_000 })
-    for _ in 0..<4 { _ = hammered.redeem("000000", device: viewerB, now: t0) }
+    for i in 0..<4 { _ = hammered.redeem("000000", device: viewerB, source: "10.0.1.\(i)", now: t0) }
     hammered.budget.pausedUntil = t0.addingTimeInterval(86_400)
     expect("lockout: an owner code is never refused by the pause", hammered.redeem("555000", device: viewerA, now: t0), .accepted)
 
@@ -713,12 +713,22 @@ private func lockoutTests() {
         mine.append(flood.request(from: a, now: t0.addingTimeInterval(Double(i)), random: { UInt32(i) }))
         flood.cancel()
     }
-    expect("per-device limit: one Mac gets at most 3 codes per 10 minutes", mine.last, .throttled)
-    check("per-device limit: its first 3 were issued", mine.prefix(3).allSatisfy { if case .issued = $0 { return true }; return false })
-    expect("per-device limit: another Mac can still ask", flood.request(from: b, now: t0.addingTimeInterval(5), random: { 9 }), .issued("000009"))
+    expect("per-source limit: one address gets at most 3 codes per 10 minutes", mine.last, .throttled)
+    check("per-source limit: its first 3 were issued", mine.prefix(3).allSatisfy { if case .issued = $0 { return true }; return false })
+    expect("per-source limit: another address can still ask", flood.request(from: b, now: t0.addingTimeInterval(5), random: { 9 }), .issued("000009"))
     flood.cancel()
-    expect("per-device limit: the Mac may ask again after 10 minutes",
+    expect("per-source limit: the address may ask again after 10 minutes",
            flood.request(from: a, now: t0.addingTimeInterval(PairingCodes.requestWindow), random: { 8 }), .issued("000008"))
+
+    var renamed = PairingCodes()
+    var popups = 0
+    for i in 0..<40 {
+        let id = String(format: "%016x", i)
+        if case .issued = renamed.request(from: PairRequester(id: id, name: "Mac \(i)"), source: "10.0.0.66", now: t0.addingTimeInterval(Double(i)), random: { 7 }) { popups += 1 }
+        renamed.cancel()
+    }
+    expect("per-source limit: changing the device ID doesn't get more codes shown", popups, PairingCodes.maxRequestsPerSource)
+    expect("per-source limit: and leaves room for another Mac", renamed.request(from: a, source: "10.0.0.5", now: t0.addingTimeInterval(41), random: { 9 }), .issued("000009"))
 
     let keys = AccessToken(apiKey: "key", apiSecret: "secret")
     let dir = tempDir()
@@ -738,7 +748,7 @@ private func lockoutTests() {
     desk.cancel()
     for who in ["1111111111111111", "2222222222222222"] {
         _ = desk.request(from: PairRequester(id: who, name: "x"))
-        for _ in 0..<PairingCodes.maxWrongTries { _ = desk.redeem("000000", device: who) }
+        desk.lockWithWrongGuesses(device: who)
     }
     clock = t0.addingTimeInterval(1)
     let paused = routes.respond(to: get("/pair/request?device=\(viewerA)&name=A"))
