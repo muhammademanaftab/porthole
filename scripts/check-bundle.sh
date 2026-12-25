@@ -107,6 +107,9 @@ stray=$(find "$APP" -type f | while IFS= read -r f; do
   otool -l "$f" 2>/dev/null | sed -n 's/^ *path \(.*\) (offset [0-9]*)$/\1/p' | grep -v -e '^@' -e '^/usr/lib/' -e '^/System/' | sed "s|^|${f#"$APP"/}: |"
 done)
 if [ -z "$stray" ]; then pass "no program looks for libraries outside the app and the system"; else fail "no program looks for libraries outside the app and the system: $stray"; fi
+for program in MacOS/porthole-host MacOS/porthole Helpers/porthole-tile; do
+  if LC_ALL=C grep -qaF "$(pwd -P)/" "$APP/Contents/$program"; then fail "$(basename "$program") carries no build machine paths"; else pass "$(basename "$program") carries no build machine paths"; fi
+done
 needed=$(otool -L "$APP/Contents/MacOS/porthole-host" | sed -n 's|^[[:space:]]*@rpath/\(.*\) (compatibility.*|\1|p')
 missing=$(for lib in $needed; do [ -f "$APP/Contents/Frameworks/$lib" ] || echo "$lib"; done)
 if [ -n "$needed" ] && [ -z "$missing" ]; then pass "every library the app links is in Contents/Frameworks"; else fail "every library the app links is in Contents/Frameworks (missing: $missing)"; fi
