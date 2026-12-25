@@ -75,12 +75,12 @@ final class InputInjector {
         if m.t == .key, let code = m.code {
             if m.down == false { return held.isHeld(.key(code), by: who) }
             if Modifiers.flagKeyCodes.contains(code) { return Self.hasKeyboard(id, owner: live.pid) }
-            let mods = Modifiers(rawValue: m.mods ?? 0)
+            let mods = Modifiers(rawValue: m.mods ?? 0).union(held.modifiers())
             if GuestKeys.isSystemShortcut(code: code, mods: mods) {
                 Log.info("input: dropped a system shortcut from a share-link guest (key \(code))", .trust)
                 return false
             }
-            if GuestKeys.isPaste(code: code, character: GuestKeys.character(for: code), mods: mods.union(held.modifiers())), !guestMayPaste(who) {
+            if GuestKeys.isPaste(code: code, character: GuestKeys.character(for: code), mods: mods), !guestMayPaste(who) {
                 Log.info("input: dropped a paste from guest \(who); the clipboard doesn't hold its text", .trust)
                 return false
             }
@@ -127,7 +127,7 @@ final class InputInjector {
     private func mouse(_ m: Message, from who: String, window id: UInt32, bounds: CGRect, focus: () -> Void,
                        target: ((CGPoint) -> GuestPointer.Target)? = nil) {
         var p = globalPoint(nx: m.x ?? 0.5, ny: m.y ?? 0.5, windowBounds: bounds)
-        let btn = m.btn ?? 0
+        let btn = MouseMapping.number(m)
         let kind = m.kind ?? .move
         if let target {
             guard let landed = guestPoint(kind, at: GuestPointer.inside(p, bounds), button: .button(btn), from: who, window: id, target: target, focus: focus) else { return }
