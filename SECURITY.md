@@ -14,20 +14,33 @@ Porthole is an early release. Fixes go into `main` and the next release; older r
 
 ## What Porthole protects
 
-- **Pairing.** The 6-digit code keys a password-authenticated key exchange, so the code and the pairing secret never cross the network, and someone in the middle gets one guess per code. The host keeps only a hash of the secret; the viewer keeps it in the Keychain.
-- **Connecting.** A paired Mac proves itself with its secret, and the host's answer is sealed with it, so a fake host on the network learns nothing. On the local network the viewer also checks a proof from the host before it uses an address.
-- **Video, sound, input and clipboard** travel over WebRTC, which is encrypted.
-- **Share links.** A link carries a random token and the host stores only its hash. A guest can see only that link's window, can type and click only if the link allows control, and system shortcuts are blocked.
-- **Guess limits.** Pairing codes, the browser password and the lock-screen password each have a guess budget that survives a restart.
-- **Clipboard.** Items that a password manager marks as private are not synced.
+- **Pairing.** The 6-digit code is the key of a password-authenticated key exchange, so it never crosses the network, and each wrong try tests one code. A code works for two minutes. An address gets 3 tries per code, and a code ends after 30 wrong tries in total. The pairing secret crosses the network once, encrypted with the exchanged key. The Mac you view from keeps it in the Keychain; the Mac you share keeps a hash of it in a file that only your user account can read.
+- **Pairing requests.** Another Mac can ask the shared Mac to show a code. An address can do that 3 times in 10 minutes, and all addresses together 30 times. Ten wrong codes in a row pause requests for a minute, and each further ten double the pause, up to a day. This pause does not apply to a code you ask for on the shared Mac itself.
+- **Connecting to a paired Mac.** Before a paired Mac connects, the address has to prove that it is the Mac it paired with, and the shared Mac only gives that proof for the address the request arrived on. The pairing secret is not sent. The answer is encrypted with a key made from it and names the address to connect to, and the viewer refuses the answer if that is not the address it called.
+- **Who is accepted.** The shared Mac checks every message and every clipboard text it receives: the sender must be a Mac that is still paired, a viewer that connected with the browser password, or a guest whose link still works. Unpairing a Mac cuts it off at once.
+- **Video, sound, input and clipboard** are encrypted by WebRTC. The limits below say when that is not enough.
+- **Share links.** A link carries a random token, and the shared Mac stores only its hash. A guest of a one-window link gets that window and the sheets, dialogs, panels and menus that belong to it, and no other window. Links expire, and a link to one window also ends with the login session and works only while the window belongs to the same app.
+- **Control for guests.** A guest watches until you allow control. **Allow Remote Control** is off by default. While it is on, only links made for control get it at once; a guest of a view-only link always has to ask you. A guest with control can click only in the shared window and what belongs to it, and type only while it has the keyboard. System shortcuts are blocked. Guests cannot unlock or restart the Mac, open the whole screen or pair.
+- **Guessing the browser password.** Ten wrong passwords from one address pause that address for a minute, and each further ten double the pause, up to a day. Other addresses are not affected. The password is random, 12 characters long.
+- **Guessing the login password** on the lock screen: at least 5 seconds between tries, and a pause of 10 minutes after 3 wrong ones.
+- **Limits stay after a restart.** The pauses for wrong codes, browser passwords and login passwords are kept when Porthole restarts.
+- **Clipboard.** Items that a password manager marks as private are not sent, in either direction between two Macs. Guests are never sent what you copy, and the usual paste keys do nothing for a guest unless the text on the clipboard came from that guest.
+- **Local files.** The files that hold the browser password, keys, pairings and links can be read only by your user account.
 
 ## Known limits
 
 These are how Porthole works today, not vulnerabilities to report:
 
-- **Plain HTTP on port 7878.** Porthole's web page and the connection set-up are not encrypted. On a network you do not trust, someone who can read the traffic could see the browser password or take over a session for a few minutes. Use Tailscale, which encrypts everything between your machines, when you are not at home.
-- **The browser password gives full control** of the shared windows. Keep it to yourself and use share links for other people.
+- **The web page and the connection set-up are not encrypted.** Port 7878 (web page, pairing, asking to connect) uses plain HTTP and port 7880 (LiveKit connection set-up) uses a plain WebSocket. Ports 7881 (TCP) and 7882 (UDP) carry video, sound, input and clipboard, encrypted by WebRTC. On a network you do not trust, someone who can read the traffic could see the browser password or a share link, or take over a session.
+- **A machine that takes over the shared Mac's own address can relay everything.** On an untrusted network, a machine between your Macs that answers for the shared Mac's own address can pass the proof on and then sit in the middle of the connection set-up. It could watch the windows, type, read the clipboard and see the login password you type to unlock the Mac. Pairing does not prevent this. Use Tailscale on such networks: it encrypts everything between your machines and checks which machine it is talking to.
+- **Forwarded addresses are not supported.** An address that a router forwards to a Mac cannot prove itself, so a paired Mac refuses it. Do not forward Porthole's ports to the internet. Use Tailscale.
+- **Password connections cannot be proven.** Someone who connects with the browser password, in a browser or in Porthole, cannot tell whether the right machine answers. Pair your own Macs instead.
+- **The browser password gives full control** of the shared windows. It can also open the whole screen, unless **Allow Whole Mac** is off (by default the shared Mac asks you first), and unlock the Mac for someone who knows its login password. Keep it to yourself and use share links for other people. To change it, quit Porthole, delete `config.json` in `~/Library/Application Support/Porthole` and open Porthole again; pairings are kept.
+- **A guest with control can do whatever the window can do.** In a terminal that means running commands as you, and in an Open dialog it means looking through your files. A **Paste** command in the window's own menus pastes the shared Mac's clipboard, even when the text is yours.
+- **A link to the window picker shows every window** that Porthole can share. Anyone who has a link can use it until it expires or you revoke it (**Shared Links…** in the menu).
+- **Many addresses get more tries.** Limits per address are weaker against someone who controls many addresses, so pairing also has the totals above. Someone who uses up those totals can block pairing requests for a while; a code from **Pair a New Viewer…** on the shared Mac does not need a request.
+- **Macs on your network can see that you share.** The shared Mac announces its name, its Porthole ID and its addresses with Bonjour, and answers anyone who asks for its name on port 7878.
+- **The shared Mac trusts paired Macs fully.** Unpair a Mac you no longer control (**Paired Macs…** in the menu, or `porthole unpair`).
 - **Release builds are not notarized by Apple.** They are signed ad hoc, so macOS asks you to approve the app on first open. Each release lists a SHA-256 checksum for its download.
-- **The host Mac trusts paired Macs fully.** Unpair a Mac you no longer control (**Paired Macs** in the menu, or `porthole unpair`).
 
 The design behind all of this is in [docs/design.md](docs/design.md).
