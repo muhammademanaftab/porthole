@@ -190,12 +190,12 @@ private func guestPointerTests() {
 
 private func guestPaceTests() {
     var pace = GuestPace()
-    check("guest pace: a first click may raise the window", pace.mayRaise(now: 100))
-    pace.raised(from: 100, to: 100.1)
-    check("guest pace: another click right after may not", !pace.mayRaise(now: 100.2))
-    check("guest pace: it rests ten times as long as the raise took", !pace.mayRaise(now: 101.09) && pace.mayRaise(now: 101.11))
-    pace.raised(from: 200, to: 200.001)
-    check("guest pace: a quick raise hardly rests", pace.mayRaise(now: 200.02))
+    check("guest pace: a first click may raise the window", pace.mayWork(now: 100))
+    pace.worked(from: 100, to: 100.1)
+    check("guest pace: another click right after may not", !pace.mayWork(now: 100.2))
+    check("guest pace: it rests ten times as long as the raise took", !pace.mayWork(now: 101.09) && pace.mayWork(now: 101.11))
+    pace.worked(from: 200, to: 200.001)
+    check("guest pace: a quick raise hardly rests", pace.mayWork(now: 200.02))
 }
 
 private func guestModifierTests() {

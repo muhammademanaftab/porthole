@@ -110,9 +110,9 @@ public struct GuestPace: Equatable, Sendable {
 
     public init() {}
 
-    public func mayRaise(now: Double) -> Bool { now >= restsUntil }
+    public func mayWork(now: Double) -> Bool { now >= restsUntil }
 
-    public mutating func raised(from start: Double, to end: Double) {
+    public mutating func worked(from start: Double, to end: Double) {
         restsUntil = end + (end - start) * Self.restFactor
     }
 }

@@ -92,8 +92,6 @@ func companionTests() {
     expect("tracker: AX is asked once about the new windows", asked, [[11, 12]])
     expect("tracker: an attached sheet stays in the picture, the alert is offered to each viewer", announced(a1), ["12>mac-a", "12>mac-b"])
     expect("tracker: the alert is recorded under its parent", tr.parent(of: 12), 10)
-    expect("tracker: the window's family is its sheet and its alert", tr.family(of: 10), [11, 12])
-    expect("tracker: another window has none of them", tr.family(of: 9), [])
     check("tracker: only viewers it was offered to may open it",
           tr.mayOpen(12, by: "mac-a", parentViewers: viewers) && !tr.mayOpen(12, by: "mac-c", parentViewers: viewers.union(["mac-c"])))
     check("tracker: nor a viewer that no longer has the parent open", !tr.mayOpen(12, by: "mac-a", parentViewers: ["mac-b"]))
@@ -121,14 +119,13 @@ func companionTests() {
     expect("tracker: companions go when their parent stops being shared", a6, [.gone(15, told: viewers)])
     _ = tr.update(parents: parents(parent), windows: [parent, savePanel]) { _, _ in [] }
     expect("tracker: switching the feature off closes every companion", tr.removeAll(), [.gone(15, told: viewers)])
-    check("tracker: nothing left after that", tr.records.isEmpty && tr.family(of: 10).isEmpty)
+    check("tracker: nothing left after that", tr.records.isEmpty)
     var two = CompanionTracker()
     let neighbour = WindowSnapshot(id: 20, pid: 100, owner: "Scratch", layer: 0, bounds: CGRect(x: 260, y: 160, width: 800, height: 600))
     let bothParents = [UInt32(10): CompanionTracker.Parent(window: parent, baseline: [10, 20], viewers: ["mac-a"]),
                        20: CompanionTracker.Parent(window: neighbour, baseline: [10, 20], viewers: ["mac-a"])]
     let a7 = two.update(parents: bothParents, windows: [parent, neighbour, sheet]) { p, _ in p == 20 ? [11] : [] }
-    check("tracker: a sheet belongs to the window it is attached to, not to another shared window beside it",
-          a7.isEmpty && two.family(of: 20) == [11] && two.family(of: 10).isEmpty)
+    check("tracker: a sheet belongs to the window it is attached to, not to another shared window beside it", a7.isEmpty && two.parent(of: 11) == nil)
     var re = CompanionTracker()
     let only: Set<String> = ["mac-a"]
     _ = re.update(parents: parents(parent, only), windows: [parent, alert]) { _, _ in [] }
@@ -156,4 +153,86 @@ func companionTests() {
         _ = many.update(parents: [:], windows: []) { _, _ in [] }
     }
     expect("tracker: it remembers only the last 64 closed dialogs", many.retired.count, CompanionTracker.retiredLimit)
+}
+
+func guestFamilyTests() {
+    let parent = WindowSnapshot(id: 10, pid: 100, owner: "Scratch", layer: 0, bounds: CGRect(x: 200, y: 100, width: 800, height: 600))
+    let document = WindowFacts(subrole: "AXStandardWindow", modal: false, closeButton: true, minimizable: true, document: true)
+    let dialog = WindowFacts(subrole: "AXDialog", modal: false, closeButton: true, minimizable: false, document: false)
+    func over(_ id: UInt32, pid: Int32 = 100, owner: String = "Scratch", layer: Int = 0, bundle: String? = nil) -> WindowSnapshot {
+        WindowSnapshot(id: id, pid: pid, owner: owner, layer: layer, bounds: CGRect(x: 400, y: 200, width: 300, height: 200), bundle: bundle)
+    }
+    func family(_ c: WindowSnapshot, _ facts: WindowFacts?, attached: Set<UInt32> = [], baseline: Set<UInt32> = [10], active: Bool = true) -> Set<UInt32> {
+        var known = [UInt32(10): document]
+        known[c.id] = facts
+        return GuestFamily.members(of: parent, among: [c, parent], baseline: baseline, facts: known, attached: attached, appActive: active)
+    }
+    func facts(_ subrole: String?, modal: Bool = false, close: Bool = false, mini: Bool = false, document: Bool = false) -> WindowFacts {
+        WindowFacts(subrole: subrole, modal: modal, closeButton: close, minimizable: mini, document: document)
+    }
+
+    expect("guest family: a new document window over the shared one is not in it", family(over(11), document), [])
+    expect("guest family: nor one without a file yet", family(over(11), facts("AXStandardWindow", close: true, mini: true)), [])
+    expect("guest family: nor one coming back from the Dock, which calls itself a dialog until it is there", family(over(11), facts("AXDialog", close: true, mini: true)), [])
+    expect("guest family: nor a document window that floats above others", family(over(11, layer: 3), facts("AXStandardWindow", close: true, mini: true)), [])
+    expect("guest family: nor a document window without a frame", family(over(11), facts("AXDialog")), [])
+    expect("guest family: nor that one floating", family(over(11, layer: 3), facts("AXDialog")), [])
+    expect("guest family: nor a panel that shows a file", family(over(11, layer: 3), facts("AXFloatingWindow", close: true, document: true)), [])
+    expect("guest family: nor a panel that can be minimised", family(over(11), facts("AXDialog", close: true, mini: true)), [])
+    expect("guest family: nor a window the app doesn't describe", family(over(11), facts(nil)), [])
+    expect("guest family: nor a window the app doesn't list, such as another window's sheet", family(over(11), nil), [])
+    expect("guest family: its own sheet is in it", family(over(11), nil, attached: [11]), [11])
+    expect("guest family: also while the app is in the background", family(over(11), nil, attached: [11], active: false), [11])
+    expect("guest family: a dialog is", family(over(11), dialog), [11])
+    expect("guest family: a modal alert is", family(over(11, layer: 8), facts("AXDialog", modal: true)), [11])
+    expect("guest family: a dialog that was open before sharing is not", family(over(11), dialog, baseline: [10, 11]), [])
+    expect("guest family: a floating tool panel is", family(over(11, layer: 3), facts("AXFloatingWindow", close: true)), [11])
+    expect("guest family: a suggestion list, which the app may not list, is", family(over(11, layer: 25), nil), [11])
+    expect("guest family: a borderless popup above other windows is", family(over(11, layer: 25), facts("AXUnknown")), [11])
+    expect("guest family: a borderless window at the normal level is not", family(over(11), facts("AXUnknown")), [])
+    expect("guest family: another app's dialog never is", family(over(11, pid: 200, owner: "Mail"), dialog), [])
+    expect("guest family: not even when it claims to be attached", family(over(11, pid: 200, owner: "Mail"), nil, attached: [11]), [])
+    expect("guest family: a password manager's window never is", family(over(11, layer: 8, bundle: "com.1password.1password"), facts("AXDialog", modal: true)), [])
+
+    let service = "Open and Save Panel Service"
+    expect("guest family: the app's own panel service window is", family(over(12, pid: 555, owner: "\(service) (Scratch)"), nil), [12])
+    expect("guest family: another app's is not", family(over(12, pid: 555, owner: "\(service) (Mail)"), nil), [])
+    expect("guest family: nor one of an app whose name only starts the same", family(over(12, pid: 555, owner: "\(service) (Scratch Pro)"), nil), [])
+    expect("guest family: one that names no app is while the shared app is in front", family(over(12, pid: 555, owner: service), nil), [12])
+    expect("guest family: and is not otherwise", family(over(12, pid: 555, owner: service), nil, active: false), [])
+
+    let all = [over(11), over(12, layer: 25), parent]
+    expect("guest family: an app that doesn't answer has none",
+           GuestFamily.members(of: parent, among: all, baseline: [10], facts: [:], attached: [], appActive: true), [])
+    expect("guest family: nor one that doesn't list the shared window itself",
+           GuestFamily.members(of: parent, among: all, baseline: [10], facts: [11: dialog], attached: [], appActive: true), [])
+    expect("guest family: the app is asked only about its own new windows and panels",
+           GuestFamily.suspects(of: parent, among: [over(9), over(11), over(13, pid: 200, owner: "Mail"), parent], baseline: [9, 10]).map(\.id), [11])
+
+    var families = GuestFamilies()
+    families.set([11, 12], of: 10)
+    expect("guest families: a window's own", families.members(of: 10), [11, 12])
+    expect("guest families: another window has none", families.members(of: 20), [])
+    check("guest families: the parent of a dialog", families.has(11, of: 10) && !families.has(11, of: 20) && !families.has(13, of: 10))
+    families.keep(parents: [10], onScreen: [10, 12])
+    expect("guest families: a closed window leaves at once", families.members(of: 10), [12])
+    families.keep(parents: [], onScreen: [10, 12])
+    expect("guest families: all leave with their window", families.members(of: 10), [])
+
+    var tr = CompanionTracker()
+    let near = over(11)
+    let shared = [UInt32(10): CompanionTracker.Parent(window: parent, baseline: [10], viewers: ["mac-a", "guest-b"], appActive: true)]
+    var allowed = false
+    func poll() -> [String] {
+        announced(tr.update(parents: shared, windows: [near, parent], offers: { who, _, _ in who == "mac-a" || allowed }) { _, _ in [] })
+    }
+    expect("tracker: a guest isn't told of a window outside the family, a Mac is", poll(), ["11>mac-a"])
+    check("tracker: nor may it open it", !tr.mayOpen(11, by: "guest-b", parentViewers: ["mac-a", "guest-b"]))
+    allowed = true
+    expect("tracker: once it is in the family the guest is told", poll(), ["11>guest-b"])
+    check("tracker: and may open it", tr.mayOpen(11, by: "guest-b", parentViewers: ["mac-a", "guest-b"]))
+    allowed = false
+    _ = poll()
+    check("tracker: and no longer when it leaves the family", !tr.mayOpen(11, by: "guest-b", parentViewers: ["mac-a", "guest-b"])
+          && tr.mayOpen(11, by: "mac-a", parentViewers: ["mac-a", "guest-b"]))
 }

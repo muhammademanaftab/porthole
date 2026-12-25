@@ -25,7 +25,8 @@ final class HostRoom: NSObject, RoomDelegate {
     private var thumbTaskIDs: [String: UUID] = [:]
     var shared: [UInt32: WindowInfo] = [:]
     private var tracker = CompanionTracker()
-    private var guestTracker = CompanionTracker()
+    private var guestFamilies = GuestFamilies()
+    private var guestPaces: [UInt32: GuestPace] = [:]
     private var baselines: [UInt32: Set<UInt32>] = [:]
     private var companionTimer: Timer?
     private var resizes = LatestWins<UInt32, ResizeJob>()
@@ -146,7 +147,7 @@ final class HostRoom: NSObject, RoomDelegate {
         }
         viewerPrefs.removeAll()
         _ = tracker.removeAll()
-        _ = guestTracker.removeAll()
+        guestFamilies = GuestFamilies()
         baselines.removeAll()
         stage.unparkAll()
         stage.becameEmpty()
@@ -233,8 +234,7 @@ final class HostRoom: NSObject, RoomDelegate {
             }
             guest = link
             await noteGuest(who, link)
-            let tracker = tracker
-            guard let request = GuestAccess.request(for: m, parent: { tracker.parent(of: $0) }),
+            guard let request = GuestAccess.request(for: m, parent: guestParent),
                   GuestAccess.allows(request, link: link, controlling: controlling.contains(who)) else {
                 Log.info("guest \(who): dropped \(m.t.rawValue)\(m.win.map { " for window \($0)" } ?? "") (link \(link.id), \(controlling.contains(who) ? "controlling" : "view only"))", .trust)
                 if m.t == .open {
@@ -272,7 +272,7 @@ final class HostRoom: NSObject, RoomDelegate {
             }
             let screen = StageLayout.screenSize(width: m.sw, height: m.sh)
             if WholeMac.isScreen(id) { await openScreen(id, by: who, screen: screen, prefs: StreamPrefs(open: m)); return }
-            await open(id, by: who, screen: screen, prefs: StreamPrefs(open: m))
+            await open(id, by: who, anyWindow: guest?.isPicker ?? false, screen: screen, prefs: StreamPrefs(open: m))
         case .close:
             guard let id = m.win else { return }
             await release(id, by: who)
@@ -288,7 +288,7 @@ final class HostRoom: NSObject, RoomDelegate {
             }
             guard let id = m.win, registry.acceptsInput(id, from: who) else { return }
             if WholeMac.isScreen(id) { screenInput(m, id, from: who); return }
-            input.handle(m, from: who, guest: guest.map { _ in tracker.family(of: id).union(guestTracker.family(of: id)) })
+            input.handle(m, from: who, guest: guest.map { _ in guestFamilies.members(of: id) })
             sessions[id]?.noteInput()
             await warnIfLocked(who)
             if m.t == .resize {
@@ -329,16 +329,21 @@ final class HostRoom: NSObject, RoomDelegate {
         return try await windows.value
     }
 
-    private func open(_ id: UInt32, by who: String, screen: CGSize?, prefs: StreamPrefs) async {
+    private func guestParent(of child: UInt32) -> UInt32? {
+        tracker.parent(of: child).flatMap { guestFamilies.has(child, of: $0) ? $0 : nil }
+    }
+
+    private func open(_ id: UInt32, by who: String, anyWindow: Bool, screen: CGSize?, prefs: StreamPrefs) async {
         let parentOfCompanion = tracker.parent(of: id)
         let companion = parentOfCompanion != nil
-        if let p = parentOfCompanion, !tracker.mayOpen(id, by: who, parentViewers: registry.viewers[p] ?? []) { return }
+        let offered = parentOfCompanion.map { tracker.mayOpen(id, by: who, parentViewers: registry.viewers[$0] ?? []) } ?? false
+        guard !companion || offered || anyWindow else { return }
         if tracker.wasCompanion(id) {
             var reply = Message(.error); reply.win = id; reply.msg = "That dialog has closed."
             await send(reply, to: who)
             return
         }
-        let found = companion ? (try? await WindowCatalog.window(id: id)) ?? nil
+        let found = offered ? (try? await WindowCatalog.window(id: id)) ?? nil
             : (try? await WindowCatalog.shareable(onScreenOnly: false))?.first { $0.windowID == id }
         guard let found, !(companion && CompanionRules.isBlocked(found.owningApplication?.bundleIdentifier)) else {
             var reply = Message(.error); reply.win = id; reply.msg = "That window can't be shared."
@@ -483,35 +488,61 @@ final class HostRoom: NSObject, RoomDelegate {
     private func pollCompanions() {
         input.releaseKeysWithoutKeyboard(of: GuestIdentity.isGuest)
         let parents = parentIDs.filter { registry.live.contains($0) }
+        let withGuests = parents.filter { registry.viewers[$0]?.contains(where: GuestIdentity.isGuest) == true }
         let enabled = companionsEnabled()
-        let forGuests = !enabled && registry.activeViewers.contains(where: GuestIdentity.isGuest)
-        var actions = enabled && !parents.isEmpty ? [] : tracker.removeAll()
-        if !forGuests || parents.isEmpty { _ = guestTracker.removeAll() }
-        if !parents.isEmpty, enabled || forGuests {
-            var bundles: [Int32: String?] = [:]
-            let windows = Self.onScreenWindows().map { w -> WindowSnapshot in
-                var w = w
-                if bundles[w.pid] == nil { bundles[w.pid] = .some(NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier) }
-                w.bundle = bundles[w.pid] ?? nil
-                return w
-            }
-            let byID = Dictionary(windows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        guard !parents.isEmpty, enabled || !withGuests.isEmpty else {
+            guestFamilies = GuestFamilies()
+            let actions = tracker.removeAll()
+            if !actions.isEmpty { Task { await self.apply(actions) } }
+            return
+        }
+        var bundles: [Int32: String?] = [:]
+        let windows = Self.onScreenWindows().map { w -> WindowSnapshot in
+            var w = w
+            if bundles[w.pid] == nil { bundles[w.pid] = .some(NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier) }
+            w.bundle = bundles[w.pid] ?? nil
+            return w
+        }
+        let byID = Dictionary(windows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let familiesBefore = guestFamilies
+        guestFamilies.keep(parents: Set(withGuests), onScreen: Set(byID.keys))
+        guestPaces = guestPaces.filter { withGuests.contains($0.key) }
+        for p in withGuests { if let w = byID[p] { findGuestFamily(of: w, among: windows, appActive: w.pid == front) } }
+        var actions: [CompanionTracker.Action] = []
+        if enabled {
             var input: [UInt32: CompanionTracker.Parent] = [:]
             for p in parents {
                 input[p] = CompanionTracker.Parent(window: byID[p], baseline: baselines[p] ?? [], viewers: registry.viewers[p] ?? [],
                                                    appActive: byID[p].map { $0.pid == front } ?? false)
             }
-            let isDialog: (WindowSnapshot) -> Bool = { AXWindows.isDialog(id: $0.id, pid: $0.pid) }
-            let attachedTo: (UInt32, [UInt32]) -> Set<UInt32> = { parent, ids in
+            let families = guestFamilies
+            actions = tracker.update(parents: input, windows: windows, isDialog: { AXWindows.isDialog(id: $0.id, pid: $0.pid) },
+                                     offers: { who, child, parent in !GuestIdentity.isGuest(who) || families.has(child, of: parent) }) { parent, ids in
                 guard let pid = byID[parent]?.pid else { return [] }
                 return AXWindows.attachedWindowIDs(parent: parent, pid: pid).intersection(ids)
             }
-            if enabled { actions = tracker.update(parents: input, windows: windows, isDialog: isDialog, attachedTo: attachedTo) }
-            else { _ = guestTracker.update(parents: input, windows: windows, isDialog: isDialog, attachedTo: attachedTo) }
+        } else {
+            actions = tracker.removeAll()
         }
-        guard !actions.isEmpty else { return }
-        Task { await self.apply(actions) }
+        let familiesChanged = guestFamilies != familiesBefore
+        guard familiesChanged || !actions.isEmpty else { return }
+        Task {
+            if familiesChanged { await self.updateTrackPermissions() }
+            await self.apply(actions)
+        }
+    }
+
+    private func findGuestFamily(of parent: WindowSnapshot, among windows: [WindowSnapshot], appActive: Bool) {
+        let baseline = baselines[parent.id] ?? []
+        let suspects = GuestFamily.suspects(of: parent, among: windows, baseline: baseline)
+        guard !suspects.isEmpty else { guestFamilies.set([], of: parent.id); return }
+        let start = ProcessInfo.processInfo.systemUptime
+        guard guestPaces[parent.id, default: GuestPace()].mayWork(now: start) else { return }
+        let found = AXWindows.family(of: parent.id, pid: parent.pid, suspects: suspects)
+        guestPaces[parent.id, default: GuestPace()].worked(from: start, to: ProcessInfo.processInfo.systemUptime)
+        guestFamilies.set(GuestFamily.members(of: parent, among: windows, baseline: baseline, facts: found.facts, attached: found.attached, appActive: appActive),
+                          of: parent.id)
     }
 
     private func apply(_ actions: [CompanionTracker.Action]) async {
@@ -657,10 +688,9 @@ final class HostRoom: NSObject, RoomDelegate {
             return TrackGrantPlan.Participant(sid: sid, identity: id)
         }
         let tracks = room.localParticipant.trackPublications.values.map { TrackGrantPlan.Track(sid: $0.sid.stringValue, name: $0.name) }
-        let tracker = tracker
         let links = Dictionary(participants.map { p in (p.identity, guestLink?(p.identity).flatMap { guestWindowMatches($0) ? $0 : nil }) }, uniquingKeysWith: { a, _ in a })
         let plan = TrackGrantPlan.make(participants: participants, tracks: tracks, link: { links[$0] ?? nil },
-                                       parent: { tracker.parent(of: $0) }, sharedParents: Set(parentIDs), closed: shareLinksExist() || recentlyUnpaired(),
+                                       parent: guestParent, sharedParents: Set(parentIDs), closed: shareLinksExist() || recentlyUnpaired(),
                                        accepted: { [accepts] in accepts?($0) ?? true })
         guard trackSender.shouldSend(plan) else { return }
         trackSender.sending(plan)

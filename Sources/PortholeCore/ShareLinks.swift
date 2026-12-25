@@ -219,7 +219,7 @@ public enum GuestRequest: Equatable, Sendable {
     case close
     case icon(win: UInt32)
     case thumbnails
-    case input(win: UInt32)
+    case input(win: UInt32, parent: UInt32?)
     case restart
     case ask
     case clipboardFromGuest
@@ -234,7 +234,7 @@ public enum GuestAccess {
         case .open(let win, let parent): return covers(link, win: win, parent: parent)
         case .icon(let win): return covers(link, win: win, parent: nil)
         case .thumbnails: return link.isPicker
-        case .input(let win): return controlling && !WholeMac.isScreen(win)
+        case .input(let win, let parent): return controlling && covers(link, win: win, parent: parent)
         case .clipboardFromGuest: return controlling
         case .clipboardToGuest, .restart, .pair: return false
         }
@@ -259,7 +259,7 @@ public enum GuestAccess {
         case .close: return .close
         case .icon: return m.win.map { .icon(win: $0) }
         case .thumb: return .thumbnails
-        case .key, .text, .mouse, .scroll, .resize: return m.win.map { .input(win: $0) }
+        case .key, .text, .mouse, .scroll, .resize: return m.win.map { .input(win: $0, parent: parent($0)) }
         case .restart: return .restart
         case .ask: return .ask
         default: return nil

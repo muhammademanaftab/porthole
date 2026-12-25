@@ -102,6 +102,67 @@ public enum CompanionRules {
     }
 }
 
+public struct WindowFacts: Equatable, Sendable {
+    public var subrole: String?
+    public var modal: Bool
+    public var closeButton: Bool
+    public var minimizable: Bool
+    public var document: Bool
+
+    public init(subrole: String?, modal: Bool, closeButton: Bool, minimizable: Bool, document: Bool) {
+        self.subrole = subrole; self.modal = modal; self.closeButton = closeButton; self.minimizable = minimizable; self.document = document
+    }
+}
+
+public enum GuestFamily {
+    public static func suspects(of parent: WindowSnapshot, among windows: [WindowSnapshot], baseline: Set<UInt32>) -> [WindowSnapshot] {
+        CompanionRules.candidates(of: parent, among: windows, baseline: baseline, excluded: [], appActive: true, isDialog: { _ in true })
+    }
+
+    public static func members(of parent: WindowSnapshot, among windows: [WindowSnapshot], baseline: Set<UInt32>,
+                               facts: [UInt32: WindowFacts], attached: Set<UInt32>, appActive: Bool) -> Set<UInt32> {
+        let members = suspects(of: parent, among: windows, baseline: baseline).filter { c in
+            if attached.contains(c.id) { return true }
+            guard c.pid == parent.pid else { return isPanel(c.owner, of: parent.owner, appActive: appActive) }
+            return facts[parent.id] != nil && belongs(facts[c.id], layer: c.layer)
+        }
+        return Set(members.map(\.id))
+    }
+
+    private static func isPanel(_ service: String, of app: String, appActive: Bool) -> Bool {
+        service.contains("(") ? service.hasSuffix("(\(app))") : appActive
+    }
+
+    private static func belongs(_ facts: WindowFacts?, layer: Int) -> Bool {
+        guard let facts else { return layer > 0 }
+        guard !facts.document, let subrole = facts.subrole else { return false }
+        if facts.modal { return true }
+        guard !facts.minimizable else { return false }
+        switch subrole {
+        case "AXStandardWindow": return false
+        case "AXDialog": return facts.closeButton
+        case "AXSystemDialog": return facts.closeButton || layer > 0
+        default: return layer > 0
+        }
+    }
+}
+
+public struct GuestFamilies: Equatable, Sendable {
+    private var members: [UInt32: Set<UInt32>] = [:]
+
+    public init() {}
+
+    public func members(of parent: UInt32) -> Set<UInt32> { members[parent] ?? [] }
+
+    public func has(_ child: UInt32, of parent: UInt32) -> Bool { members(of: parent).contains(child) }
+
+    public mutating func set(_ children: Set<UInt32>, of parent: UInt32) { members[parent] = children }
+
+    public mutating func keep(parents: Set<UInt32>, onScreen: Set<UInt32>) {
+        members = members.filter { parents.contains($0.key) }.mapValues { $0.intersection(onScreen) }
+    }
+}
+
 public struct CompanionTracker: Sendable {
     public struct Record: Equatable, Sendable {
         public var parent: UInt32
@@ -139,10 +200,6 @@ public struct CompanionTracker: Sendable {
 
     public func parent(of child: UInt32) -> UInt32? { records[child]?.parent }
 
-    public func family(of parent: UInt32) -> Set<UInt32> {
-        Set(records.filter { $0.value.parent == parent }.keys).union(attached.filter { $0.value == parent }.keys)
-    }
-
     public func mayOpen(_ child: UInt32, by who: String, parentViewers: Set<String>) -> Bool {
         records[child]?.told.contains(who) == true && parentViewers.contains(who)
     }
@@ -172,6 +229,7 @@ public struct CompanionTracker: Sendable {
 
     public mutating func update(parents: [UInt32: Parent], windows: [WindowSnapshot],
                                 isDialog: (WindowSnapshot) -> Bool = { _ in false },
+                                offers: (_ who: String, _ child: UInt32, _ parent: UInt32) -> Bool = { _, _, _ in true },
                                 attachedTo: (UInt32, [UInt32]) -> Set<UInt32>) -> [Action] {
         var actions: [Action] = []
         let byID = Dictionary(windows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
@@ -208,10 +266,11 @@ public struct CompanionTracker: Sendable {
             let moved = r.bounds != c.bounds || r.parentBounds != pw.bounds
             r.bounds = c.bounds
             r.parentBounds = pw.bounds
-            r.told.formIntersection(p.viewers)
+            let viewers = p.viewers.filter { offers($0, id, pid) }
+            r.told.formIntersection(viewers)
             r.declined.formIntersection(p.viewers)
             let m = CompanionRules.message(child: c, parent: pw.bounds, parentID: pid)
-            for v in p.viewers.sorted() where !r.declined.contains(v) && (moved || !r.told.contains(v)) {
+            for v in viewers.sorted() where !r.declined.contains(v) && (moved || !r.told.contains(v)) {
                 actions.append(.announce(m, to: v))
                 r.told.insert(v)
             }

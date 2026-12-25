@@ -56,10 +56,10 @@ final class InputInjector {
 
     private func guestRaise(_ focus: () -> Void, until done: () -> Bool = { true }) {
         let start = ProcessInfo.processInfo.systemUptime
-        guard pace.mayRaise(now: start) else { return }
+        guard pace.mayWork(now: start) else { return }
         focus()
         while !done(), ProcessInfo.processInfo.systemUptime - start < GuestPace.longestWait { usleep(5000) }
-        pace.raised(from: start, to: ProcessInfo.processInfo.systemUptime)
+        pace.worked(from: start, to: ProcessInfo.processInfo.systemUptime)
     }
 
     private func guestPoint(_ kind: Message.MouseKind, at p: CGPoint, button: HeldInput.Item, from who: String, window id: UInt32,

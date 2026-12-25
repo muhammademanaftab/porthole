@@ -140,8 +140,12 @@ private func guestAccessTests() {
     let now = Date()
     let window = ShareLink(id: "0a1b2c3d", tokenHash: "h", window: 77, label: "Safari", control: false, created: now, expires: now + 60)
     let picker = ShareLink(id: "0a1b2c3e", tokenHash: "h", window: nil, label: "All", control: false, created: now, expires: now + 60)
-    check("guest access: a view-only guest's typing is dropped", !GuestAccess.allows(.input(win: 77), link: window, controlling: false))
-    check("guest access: a controlling guest's typing goes through", GuestAccess.allows(.input(win: 77), link: window, controlling: true))
+    check("guest access: a view-only guest's typing is dropped", !GuestAccess.allows(.input(win: 77, parent: nil), link: window, controlling: false))
+    check("guest access: a controlling guest's typing goes through", GuestAccess.allows(.input(win: 77, parent: nil), link: window, controlling: true))
+    check("guest access: also into that window's dialogs", GuestAccess.allows(.input(win: 99, parent: 77), link: window, controlling: true))
+    check("guest access: but not into another window", !GuestAccess.allows(.input(win: 88, parent: nil), link: window, controlling: true)
+          && !GuestAccess.allows(.input(win: 99, parent: 88), link: window, controlling: true))
+    check("guest access: a picker link's typing goes to any window", GuestAccess.allows(.input(win: 88, parent: nil), link: picker, controlling: true))
     check("guest access: a window link opens its window", GuestAccess.allows(.open(win: 77, parent: nil), link: window, controlling: false))
     check("guest access: a window link can't open another window", !GuestAccess.allows(.open(win: 88, parent: nil), link: window, controlling: true))
     check("guest access: a window link opens that window's dialogs", GuestAccess.allows(.open(win: 99, parent: 77), link: window, controlling: false))
@@ -162,7 +166,7 @@ private func guestAccessTests() {
     expect("guest access: a closed shared window lists nothing", GuestAccess.visible([notes], link: window).map(\.id), [])
     let screen = WholeMac.windowID(screen: 0) ?? 0
     check("guest access: Whole Mac is never a guest's, even on a picker link", !GuestAccess.allows(.open(win: screen, parent: nil), link: picker, controlling: true)
-          && !GuestAccess.allows(.input(win: screen), link: picker, controlling: true) && !GuestAccess.allows(.icon(win: screen), link: picker, controlling: true))
+          && !GuestAccess.allows(.input(win: screen, parent: nil), link: picker, controlling: true) && !GuestAccess.allows(.icon(win: screen), link: picker, controlling: true))
     expect("guest access: a guest's list never carries Whole Mac entries", GuestAccess.visible([WindowInfo(id: screen, app: "Whole Mac", title: "Main", bundle: nil, w: 1, h: 1), safari],
                                                                                          link: picker).map(\.id), [77])
     expect("guest access: whole-mac sees a guest as neither paired nor password", WholeMac.viewer(GuestIdentity.make(link: "0a1b2c3d", client: "abcdef123456")), .other)
@@ -170,7 +174,7 @@ private func guestAccessTests() {
     var key = Message(.key); key.win = 77
     expect("guest access: key, text, mouse, scroll and resize are input", [Message.Kind.key, .text, .mouse, .scroll, .resize].map { k -> GuestRequest? in
         var m = Message(k); m.win = 77; return GuestAccess.request(for: m, parent: { _ in nil })
-    }, Array(repeating: GuestRequest.input(win: 77), count: 5))
+    }, Array(repeating: GuestRequest.input(win: 77, parent: nil), count: 5))
     var open = Message(.open); open.win = 99
     expect("guest access: an open carries the dialog's parent", GuestAccess.request(for: open, parent: { $0 == 99 ? 77 : nil }), .open(win: 99, parent: 77))
     expect("guest access: restart maps to restart", GuestAccess.request(for: Message(.restart), parent: { _ in nil }), .restart)
