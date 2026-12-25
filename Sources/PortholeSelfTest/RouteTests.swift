@@ -329,9 +329,8 @@ func helloProofTests() {
     expect("hello proof: a password viewer never sends a challenge", HelloProof.url(hostAddress: "10.0.1.52", credential: pw, nonce: nonce), nil)
 
     let devices = ["1111222233334444": secretDigest(secret)]
-    let mine: (String) -> Bool = { ["10.0.1.52", "leos-mac-mini.local", "localhost"].contains($0) }
-    func ask(_ q: [String: String], header: String = "10.0.1.52:7878") -> String? {
-        HelloProof.answer(query: q, hostHeader: header, hostID: routeHostID, secretHash: { devices[$0] }, ownsAddress: mine)
+    func ask(_ q: [String: String], header: String = "10.0.1.52:7878", acceptedOn: String? = "10.0.1.52") -> String? {
+        HelloProof.answer(query: q, hostHeader: header, hostID: routeHostID, secretHash: { devices[$0] }, acceptedOn: acceptedOn)
     }
     let deviceProof = ask(["device": "1111222233334444", "nonce": nonce])
     check("hello proof: a paired device's proof verifies", HelloProof.verify(deviceProof, key: HelloProof.viewerKey(device), nonce: nonce, hostID: routeHostID, address: "10.0.1.52"))
@@ -341,10 +340,10 @@ func helloProofTests() {
           !HelloProof.verify(deviceProof, key: HelloProof.viewerKey(device), nonce: nonce, hostID: "fedcba9876543210", address: "10.0.1.52"))
     check("hello proof: it doesn't verify with another secret",
           !HelloProof.verify(deviceProof, key: HelloProof.viewerKey(.device(id: "1111222233334444", secret: "x")), nonce: nonce, hostID: routeHostID, address: "10.0.1.52"))
-    let viaName = ask(["device": "1111222233334444", "nonce": nonce], header: "Leos-Mac-mini.local:7878")
+    let viaName = ask(["device": "1111222233334444", "nonce": nonce], header: "Leos-Mac-mini.local:7878", acceptedOn: "leos-mac-mini.local")
     check("hello proof: asked on the .local name, even an address the host claims, the proof is refused",
           !HelloProof.verify(viaName, key: HelloProof.viewerKey(device), nonce: nonce, hostID: routeHostID, address: "Leos-Mac-mini.local"))
-    let viaLocalhost = ask(["device": "1111222233334444", "nonce": nonce], header: "localhost:7878")
+    let viaLocalhost = ask(["device": "1111222233334444", "nonce": nonce], header: "localhost:7878", acceptedOn: "localhost")
     check("hello proof: asked on localhost, the proof is refused",
           !HelloProof.verify(viaLocalhost, key: HelloProof.viewerKey(device), nonce: nonce, hostID: routeHostID, address: "localhost"))
     check("hello proof: a real proof for a name never verifies on the viewer",
@@ -356,6 +355,12 @@ func helloProofTests() {
     let relayed = ask(["device": "1111222233334444", "nonce": nonce], header: "10.0.1.99:7878")
     check("hello proof: a request relayed through another address gets no usable proof",
           !HelloProof.verify(relayed, key: HelloProof.viewerKey(device), nonce: nonce, hostID: routeHostID, address: "10.0.1.99"))
+    let mapped = ask(["device": "1111222233334444", "nonce": nonce], acceptedOn: "::ffff:10.0.1.52")
+    check("hello proof: an IPv4 connection on a dual-stack socket still proves its IPv4 address",
+          HelloProof.verify(mapped, key: HelloProof.viewerKey(device), nonce: nonce, hostID: routeHostID, address: "10.0.1.52"))
+    let six = ask(["device": "1111222233334444", "nonce": nonce], header: "[fd00:0:0::52]:7878", acceptedOn: "fd00::52%en0")
+    check("hello proof: IPv6 is compared as an address, not as text",
+          HelloProof.verify(six, key: HelloProof.viewerKey(device), nonce: nonce, hostID: routeHostID, address: "fd00:0:0::52"))
     expect("hello proof: a password challenge gets no proof at all", ask(["pw": "0", "nonce": nonce]), nil)
     expect("hello proof: plain /hello gets no proof", ask([:]), nil)
     expect("hello proof: a bad nonce gets no proof", ask(["device": "1111222233334444", "nonce": "zz"]), nil)
@@ -376,11 +381,6 @@ func helloProofTests() {
            HelloProof.check(status: 200, body: body(nil, routeHostID), credential: device, nonce: nonce, expectedID: routeHostID, address: "10.0.1.52"), .unconfirmed(mini))
     let wrongHost = HelloProof.check(status: 200, body: body(deviceProof, "fedcba9876543210"), credential: device, nonce: nonce, expectedID: routeHostID, address: "10.0.1.52")
     expect("hello check: another host ID is refused before the proof", wrongHost, .unconfirmed(other))
-    check("hello check: a valid /hello naming another host is flagged", HelloProof.namesOtherHost(wrongHost, expectedID: routeHostID))
-    check("hello check: no answer is not another host", !HelloProof.namesOtherHost(.unconfirmed(nil), expectedID: routeHostID))
-    check("hello check: an old host without an ID is not another host", !HelloProof.namesOtherHost(.unconfirmed(HostHello(name: "m", version: 1)), expectedID: routeHostID))
-    check("hello check: nothing expected, nothing flagged", !HelloProof.namesOtherHost(.unconfirmed(other), expectedID: nil))
-    check("hello check: a confirmed answer is not another host", !HelloProof.namesOtherHost(.confirmed(mini), expectedID: routeHostID))
     expect("hello check: a proof made for another address is refused",
            HelloProof.check(status: 200, body: body(deviceProof, routeHostID), credential: device, nonce: nonce, expectedID: routeHostID, address: "10.0.1.60"), .unconfirmed(mini))
     expect("hello check: no answer", HelloProof.check(status: nil, body: nil, credential: device, nonce: nonce, expectedID: routeHostID, address: "x"), .unconfirmed(nil))
@@ -425,12 +425,11 @@ func helloRouteTests() {
     defer { try? FileManager.default.removeItem(at: dir) }
     let trust = TrustStore(directory: dir)
     guard let secret = trust.pair(id: "1111222233334444", name: "Air") else { check("hello route: pairing for the test", false); return }
-    var routes = WebRoutes(password: "pw-123", livekitPort: 7880, tokens: AccessToken(apiKey: "k", apiSecret: "s"), webRoot: nil,
+    let routes = WebRoutes(password: "pw-123", livekitPort: 7880, tokens: AccessToken(apiKey: "k", apiSecret: "s"), webRoot: nil,
                            hostName: "Mini", trust: trust, hostID: routeHostID)
-    routes.ownsAddress = { $0 == "10.0.1.52" }
     let mini = HostHello(name: "Mini", version: portholeProtocolVersion, id: routeHostID)
-    func get(_ path: String, host: String = "10.0.1.52:7878") -> HTTPResponse {
-        routes.respond(to: "GET \(path) HTTP/1.1\r\nHost: \(host)\r\n\r\n")
+    func get(_ path: String, host: String = "10.0.1.52:7878", acceptedOn: String? = "10.0.1.52") -> HTTPResponse {
+        routes.respond(to: "GET \(path) HTTP/1.1\r\nHost: \(host)\r\n\r\n", acceptedOn: acceptedOn)
     }
     let plain = get("/hello")
     check("hello route: plain /hello still answers old viewers, without a proof",
@@ -446,9 +445,11 @@ func helloRouteTests() {
     let foreign = get("/hello?device=1111222233334444&nonce=\(nonce)", host: "10.0.1.99:7878")
     check("hello route: asked through an address that isn't the host's, the proof is useless",
           HelloProof.check(status: 200, body: foreign.body, credential: device, nonce: nonce, expectedID: routeHostID, address: "10.0.1.99") != .confirmed(mini))
-    routes.ownsAddress = nil
-    let noOwner = get("/hello?device=1111222233334444&nonce=\(nonce)")
-    check("hello route: without an address list nothing is proven",
+    let otherInterface = get("/hello?device=1111222233334444&nonce=\(nonce)", acceptedOn: "192.168.64.1")
+    check("hello route: only the address the request arrived on is proven",
+          HelloProof.check(status: 200, body: otherInterface.body, credential: device, nonce: nonce, expectedID: routeHostID, address: "10.0.1.52") != .confirmed(mini))
+    let noOwner = get("/hello?device=1111222233334444&nonce=\(nonce)", acceptedOn: nil)
+    check("hello route: a host that can't tell its address proves nothing",
           HelloProof.check(status: 200, body: noOwner.body, credential: device, nonce: nonce, expectedID: routeHostID, address: "10.0.1.52") != .confirmed(mini))
 }
 

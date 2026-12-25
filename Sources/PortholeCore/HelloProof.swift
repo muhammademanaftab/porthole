@@ -65,17 +65,12 @@ public enum HelloProof {
         return ok ? .confirmed(hello) : .unconfirmed(hello)
     }
 
-    public static func namesOtherHost(_ answer: Answer, expectedID: String?) -> Bool {
-        guard case .unconfirmed(let hello) = answer, let expectedID, let id = hello?.id else { return false }
-        return id != expectedID
-    }
-
     public static func answer(query: [String: String], hostHeader: String, hostID: String?,
-                              secretHash: (String) -> String?, ownsAddress: (String) -> Bool) -> String? {
+                              secretHash: (String) -> String?, acceptedOn: String?) -> String? {
         guard let nonce = query["nonce"], isValidNonce(nonce), let device = query["device"], !device.isEmpty,
               let hostID, DeviceIdentity.isValidID(hostID) else { return nil }
         let address = bareHost(WebRoutes.hostname(from: hostHeader))
-        guard isIPLiteral(address), ownsAddress(address), DeviceIdentity.isValidID(device),
+        guard let asked = canonicalLiteral(address), asked == acceptedOn.flatMap(canonicalLiteral), DeviceIdentity.isValidID(device),
               let key = secretHash(device).flatMap(deviceKey) else {
             return proof(key: decoyKey, nonce: nonce, hostID: device, address: address)
         }

@@ -83,10 +83,10 @@ func secureTests() {
         check("pair exchange: the viewer's tag verifies only under the shared key",
               PairExchange.tagMatches(PairExchange.viewerTag(key: ka, device: device), key: ka, device: device)
               && !PairExchange.tagMatches(PairExchange.viewerTag(key: ka, device: device), key: SymmetricKey(size: .bits256), device: device))
-        let sealed = Sealed.sealJSON(["secret": "s3"], key: ka)
-        expect("sealed: opens under the same key", Sealed.openJSON(sealed, key: ka)?["secret"] as? String, "s3")
+        let sealed = Sealed.sealJSON(["secret": "plain-secret"], key: ka)
+        expect("sealed: opens under the same key", Sealed.openJSON(sealed, key: ka)?["secret"] as? String, "plain-secret")
         check("sealed: another key opens nothing", Sealed.openJSON(sealed, key: SymmetricKey(size: .bits256)) == nil)
-        check("sealed: the plain text is not in the sealed text", sealed?.contains("s3") == false)
+        check("sealed: the plain text is not in the sealed text", sealed?.contains("plain-secret") == false)
         check("sealed: junk opens nothing", Sealed.openJSON("not base64!", key: ka) == nil && Sealed.openJSON(nil, key: ka) == nil)
     }
 

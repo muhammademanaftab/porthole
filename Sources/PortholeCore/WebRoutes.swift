@@ -49,7 +49,6 @@ public struct WebRoutes {
     public var onSharesChanged: (() -> Void)?
     public var onUnshare: ((ShareLink) -> Void)?
     public var now: () -> Date = Date.init
-    public var ownsAddress: ((String) -> Bool)?
     public var passwordThrottle: PasswordThrottle?
     public static let viewerTokenTTL: TimeInterval = 600
 
@@ -137,7 +136,7 @@ public struct WebRoutes {
             let trust = self.trust
             guard let proof = HelloProof.answer(query: query, hostHeader: hostHeader, hostID: hostID,
                                                 secretHash: { id in trust?.devices().first { $0.id == id }?.secretHash },
-                                                ownsAddress: ownsAddress ?? { _ in false }),
+                                                acceptedOn: acceptedOn),
                   var obj = (try? JSONSerialization.jsonObject(with: hello.json)) as? [String: Any] else {
                 return HTTPResponse("200 OK", "application/json", hello.json)
             }
