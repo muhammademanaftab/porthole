@@ -25,6 +25,9 @@ public struct HostConfig: Codable, Equatable, Sendable {
         apiSecret = try c.decode(String.self, forKey: .apiSecret)
         httpPort = try c.decodeIfPresent(UInt16.self, forKey: .httpPort) ?? Self.defaultHTTPPort
         livekitPort = try c.decodeIfPresent(Int.self, forKey: .livekitPort) ?? Self.defaultLiveKitPort
+        guard httpPort > 0, (1...65533).contains(livekitPort) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: c.codingPath, debugDescription: "port out of range"))
+        }
     }
 
     public static func fresh() -> HostConfig {

@@ -18,6 +18,11 @@ func hostConfigTests() {
     check("config: missing password is rejected", decodeConfig(#"{"apiKey":"k","apiSecret":"s"}"#) == nil)
     check("config: out-of-range http port is rejected",
           decodeConfig(#"{"password":"p","apiKey":"k","apiSecret":"s","httpPort":70000}"#) == nil)
+    for ports in [#""httpPort":0"#, #""livekitPort":-1"#, #""livekitPort":0"#, #""livekitPort":65534"#, #""livekitPort":70000"#] {
+        check("config: \(ports) is rejected", decodeConfig(#"{"password":"p","apiKey":"k","apiSecret":"s",\#(ports)}"#) == nil)
+    }
+    expect("config: the highest LiveKit port leaves room for the two after it",
+           decodeConfig(#"{"password":"p","apiKey":"k","apiSecret":"s","livekitPort":65533}"#)?.livekitPort, 65533)
 
     let fresh = HostConfig.fresh()
     check("config: fresh password is 12 chars, key is PH plus 8, secret is 43, default ports",
