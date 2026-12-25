@@ -15,8 +15,6 @@ func routeTests() {
     expect("signaling route: the Tailscale address", signalingRoute(address: "100.101.102.103")?.text, "Tailscale (100.101.102.103)")
     expect("signaling route: a .local name", signalingRoute(address: "Mini.local")?.kind, .sameNetwork)
     expect("signaling route: nothing for a bad address", signalingRoute(address: ""), nil)
-    expect("hello URL: plain", helloURL(hostAddress: "10.0.1.52")?.absoluteString, "http://10.0.1.52:7878/hello")
-    expect("hello URL: custom port", helloURL(hostAddress: "mini.local:9000")?.absoluteString, "http://mini.local:9000/hello")
 }
 
 func routeTrustTests() {
@@ -113,8 +111,6 @@ func routeCandidateTests() {
     expect("route plan auto: short budgets for the LAN tries, 10 s for the last", auto.map(\.budget), [1.5, 1.5, 10])
     expect("route plan auto: the paired host ID is expected everywhere", auto.map(\.expectedID), [routeHostID, routeHostID, routeHostID])
     expect("route plan auto: LAN tries must prove themselves, the saved Tailscale address needn't", auto.map(\.mustProve), [true, true, false])
-    expect("route plan auto: LAN tries are challenged, the saved Tailscale address isn't", auto.map(\.shouldChallenge), [true, true, false])
-    expect("route plan auto: only the saved Tailscale address is trusted without a proof", auto.map(\.trustedWithoutProof), [false, false, true])
     expect("route plan auto: scopes", auto.map(\.scope), [.local, .local, .tailscale])
 
     let away = RoutePlan.candidates(mode: .auto, saved: "100.101.102.103", hostID: routeHostID, local: [], known: ["100.101.102.103"])
@@ -124,8 +120,15 @@ func routeCandidateTests() {
     let savedLAN = RoutePlan.candidates(mode: .auto, saved: "10.0.1.52", hostID: routeHostID, local: [], known: ["10.0.1.52", "100.101.102.103"])
     expect("route plan auto: a saved LAN address falls back to the known Tailscale address", savedLAN.map(\.address), ["10.0.1.52", "100.101.102.103"])
     expect("route plan auto: the saved LAN address gets the short budget", savedLAN.map(\.budget), [1.5, 10])
-    check("route plan auto: a saved LAN address is challenged but may still be tried", savedLAN[0].shouldChallenge && !savedLAN[0].mustProve && !savedLAN[0].trustedWithoutProof)
-    check("route plan auto: the known Tailscale address must prove itself", savedLAN[1].mustProve)
+    expect("route plan auto: a saved LAN address and a known Tailscale address must both prove themselves", savedLAN.map(\.mustProve), [true, true])
+    for address in ["mini.local", "mini", "mini.lan", "mini.example.com", "mini.tail1.ts.net", "localhost", "127.0.0.1", "10.0.1.52", "8.8.8.8", "100.128.0.1", "fd00::5"] {
+        expect("route plan auto: a saved \(address) must prove itself",
+               RoutePlan.candidates(mode: .auto, saved: address, hostID: routeHostID, local: [], known: []).map(\.mustProve), [true])
+    }
+    for address in ["100.101.102.103", "100.101.102.103:9000", "fd7a:115c:a1e0::1234", "[fd7a:115c:a1e0::1234]:9000"] {
+        expect("route plan auto: a saved Tailscale address \(address) needn't",
+               RoutePlan.candidates(mode: .auto, saved: address, hostID: routeHostID, local: [], known: []).map(\.mustProve), [false])
+    }
 
     let dup = RoutePlan.candidates(mode: .auto, saved: "10.0.1.52", hostID: routeHostID, local: lan, known: [])
     expect("route plan: the saved address is not tried twice", dup.map { "\($0.address) \($0.saved)" },
@@ -148,8 +151,6 @@ func routeCandidateTests() {
            RoutePlan.candidates(mode: .local, saved: "100.101.102.103", hostID: routeHostID, local: [], known: []), [])
     expect("route plan same network only: a saved LAN address is kept",
            RoutePlan.candidates(mode: .local, saved: "mini.local", hostID: nil, local: [], known: []).map(\.address), ["mini.local"])
-    let loop = RoutePlan.candidates(mode: .local, saved: "127.0.0.1", hostID: nil, local: [], known: [])
-    check("route plan: a saved loopback address is trusted without a challenge", loop[0].trustedWithoutProof && !loop[0].shouldChallenge)
 
     let ts = RoutePlan.candidates(mode: .tailscale, saved: "100.101.102.103", hostID: routeHostID, local: lan, known: [])
     expect("route plan Tailscale only: the saved Tailscale address, no LAN", ts.map(\.address), ["100.101.102.103"])
@@ -165,11 +166,147 @@ func routeCandidateTests() {
                                       local: [LocalSighting(address: "10.0.1.53:9000", id: routeHostID, tailscaleIP: "100.101.102.103")], known: [])
     expect("route plan: the Bonjour Tailscale IP keeps the saved port", custom.map(\.address), ["10.0.1.53:9000", "10.0.1.52:9000", "100.101.102.103:9000"])
 
-    check("route plan: a refusal from a proven host stops the plan", RoutePlan.stops(status: 403, confirmed: true) && RoutePlan.stops(status: 401, confirmed: true))
-    check("route plan: a refusal from an unproven host doesn't", !RoutePlan.stops(status: 403, confirmed: false))
-    check("route plan: 404 and 5xx never stop it", !RoutePlan.stops(status: 404, confirmed: true) && !RoutePlan.stops(status: 503, confirmed: true))
     check("route plan: the no-route message names the setting", RoutePlan.noRouteMessage(mode: .local, hostName: "Mac mini").contains("Same network only"))
+    literalTests()
+    hostSearchTests()
+    connectFailureTests()
     helloProofTests()
+}
+
+func literalTests() {
+    let forms: [(String, String?)] = [
+        ("10.0.1.52", "10.0.1.52"), ("100.064.0.1", "100.64.0.1"), ("[FD00::0005]", "fd00::5"), ("fe80::1%en0", "fe80::1"),
+        ("::ffff:10.0.0.2", "10.0.0.2"), ("::ffff:100.101.102.103", "100.101.102.103"), ("mini.local", nil), ("10.1", nil), ("", nil),
+    ]
+    for (given, want) in forms { expect("ip literal: \(given) is used as \(want ?? "a name")", canonicalLiteral(given), want) }
+    expect("resolved addresses: IPv4 first, each once, no link-local IPv6 and nothing that isn't a literal",
+           RoutePlan.literals(["fd00::5", "fe80::1%en0", "10.0.1.52", "10.0.1.52", "2001:db8::1", "10.0.1.53", "evil.example"]),
+           ["10.0.1.52", "10.0.1.53", "fd00::5", "2001:db8::1"])
+
+    let named = RouteCandidate(address: "mini.local:9000", scope: .local, budget: 10, expectedID: routeHostID, saved: true)
+    let targets = RoutePlan.targets(for: named, literals: ["10.0.1.52", "fd00::5"])
+    expect("route targets: a name becomes its addresses, with the port", targets.map(\.address), ["10.0.1.52:9000", "[fd00::5]:9000"])
+    expect("route targets: they share the time", targets.map(\.budget), [5, 5])
+    expect("route targets: the host ID is still expected", targets.map(\.expectedID), [routeHostID, routeHostID])
+    let magic = RouteCandidate(address: "mini.tail1.ts.net", scope: .tailscale, saved: true)
+    expect("route targets: a name that leads into Tailscale's range must still prove itself",
+           RoutePlan.targets(for: magic, literals: ["100.64.5.5"]).map(\.mustProve), [true])
+    let saved = RouteCandidate(address: "100.101.102.103", scope: .tailscale, saved: true)
+    expect("route targets: the saved Tailscale address itself needn't", RoutePlan.targets(for: saved, literals: ["100.101.102.103"]).map(\.mustProve), [false])
+
+    expect("signaling URL: only the port of the sealed URL is used", pinnedSignalingURL("ws://evil.example:7880", to: "10.0.1.52:7878"), "ws://10.0.1.52:7880")
+    expect("signaling URL: IPv6 keeps its brackets", pinnedSignalingURL("ws://mini.local:9001/x?y=1", to: "[fd00::5]:7878"), "ws://[fd00::5]:9001")
+    expect("signaling URL: a name in the user part changes nothing", pinnedSignalingURL("wss://10.0.1.52@evil.example:7880", to: "10.0.1.52"), "ws://10.0.1.52:7880")
+    expect("signaling URL: a sealed URL without a port is refused", pinnedSignalingURL("ws://10.0.1.52", to: "10.0.1.52"), nil)
+    expect("signaling URL: a name is never a place to connect", pinnedSignalingURL("ws://10.0.1.52:7880", to: "mini.local"), nil)
+}
+
+private final class FakeNetwork: @unchecked Sendable {
+    var names: [String: [String]] = [:]
+    var honest: Set<String> = []
+    var impostors: Set<String> = []
+    var failing: [String: ConnectFailure] = [:]
+    var resolved: [String] = []
+    var challenged: [String] = []
+    var used: [String] = []
+
+    func search(_ plan: [RouteCandidate]) -> ConnectFailure? {
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var failure: ConnectFailure?
+        Task.detached {
+            do {
+                try await HostSearch.connect(plan: plan, label: "Mini", resolve: { name, _ in
+                    self.resolved.append(name)
+                    return self.names[name] ?? []
+                }, challenge: { c in
+                    self.challenged.append(c.address)
+                    let hello = HostHello(name: "Mini", version: 1, id: routeHostID)
+                    if self.honest.contains(c.address) { return .confirmed(hello) }
+                    return .unconfirmed(self.impostors.contains(c.address) ? hello : nil)
+                }, connect: { c in
+                    self.used.append(c.address)
+                    if let f = self.failing[c.address] { throw f }
+                }, log: { _ in })
+            } catch { failure = error as? ConnectFailure }
+            done.signal()
+        }
+        done.wait()
+        return failure
+    }
+}
+
+func hostSearchTests() {
+    func plan(_ saved: String, local: [LocalSighting] = [], known: [String] = []) -> [RouteCandidate] {
+        RoutePlan.candidates(mode: .auto, saved: saved, hostID: routeHostID, local: local, known: known)
+    }
+    for name in ["mini.local", "mini", "mini.lan", "mini.example.com", "mini.tail1.ts.net"] {
+        let net = FakeNetwork()
+        net.names = [name: ["10.0.1.99"]]
+        net.impostors = ["10.0.1.99"]
+        expect("host search: \(name) leading to another machine stops with a plain message", net.search(plan(name)), .unproven("Mini"))
+        expect("host search: nothing is asked of that machine but a proof (\(name))", net.used, [])
+    }
+    let poisoned = FakeNetwork()
+    poisoned.names = ["mini.local": ["100.64.5.5"]]
+    poisoned.impostors = ["100.64.5.5"]
+    expect("host search: a name pointed at some Tailscale address isn't trusted", poisoned.search(plan("mini.local")), .unproven("Mini"))
+    expect("host search: and that address is never used", poisoned.used, [])
+
+    let good = FakeNetwork()
+    good.names = ["mini.local": ["fd00::5", "10.0.1.99", "10.0.1.52"]]
+    good.impostors = ["10.0.1.99"]
+    good.honest = ["10.0.1.52", "[fd00::5]"]
+    expect("host search: a name finds the address that proves itself", good.search(plan("mini.local")), nil)
+    expect("host search: IPv4 is tried first and the name is looked up once", [good.challenged, good.resolved], [["10.0.1.99", "10.0.1.52"], ["mini.local"]])
+    expect("host search: only the proven address is used, never the name", good.used, ["10.0.1.52"])
+
+    let literal = FakeNetwork()
+    literal.impostors = ["10.0.1.52"]
+    expect("host search: a saved address that can't prove itself is not used", literal.search(plan("10.0.1.52")), .unproven("Mini"))
+    expect("host search: a literal isn't looked up", [literal.used, literal.resolved], [[], []])
+
+    let fallback = FakeNetwork()
+    fallback.impostors = ["10.0.1.52"]
+    expect("host search: an impostor on this network doesn't block the saved Tailscale address",
+           fallback.search(plan("100.101.102.103", local: [LocalSighting(address: "10.0.1.52", id: routeHostID)])), nil)
+    expect("host search: which is used as it is, without a proof", [fallback.used, fallback.challenged], [["100.101.102.103"], ["10.0.1.52"]])
+    let knownTS = FakeNetwork()
+    knownTS.impostors = ["100.64.5.5"]
+    expect("host search: a Tailscale address heard on the network must prove itself",
+           knownTS.search(plan("10.0.1.52", local: [LocalSighting(address: "10.0.1.53", id: routeHostID, tailscaleIP: "100.64.5.5")])), .unproven("Mini"))
+    expect("host search: and isn't used without it", knownTS.used, [])
+
+    let silent = FakeNetwork()
+    silent.names = ["mini.local": ["10.0.1.52"]]
+    expect("host search: no answer is unreachable, not unproven", silent.search(plan("mini.local")), .unreachable("Mini"))
+    expect("host search: a name nobody knows", FakeNetwork().search(plan("mini.local")), .notFound("Mini"))
+    let gone = FakeNetwork()
+    gone.honest = ["10.0.1.52"]
+    gone.failing = ["10.0.1.52": .unpaired("Pair it again.")]
+    expect("host search: a refusal from the proven host ends the search", gone.search(plan("10.0.1.52", known: ["100.101.102.103"])), .unpaired("Pair it again."))
+    expect("host search: no other address is tried after it", gone.challenged, ["10.0.1.52"])
+    let broken = FakeNetwork()
+    broken.honest = ["10.0.1.52", "100.101.102.103"]
+    broken.failing = ["10.0.1.52": .noVideo("Mini")]
+    expect("host search: a failed connection moves on to the next address", broken.search(plan("10.0.1.52", known: ["100.101.102.103"])), nil)
+    expect("host search: in order", broken.used, ["10.0.1.52", "100.101.102.103"])
+}
+
+func connectFailureTests() {
+    let all: [ConnectFailure] = [.notFound("Mini"), .unreachable("Mini"), .unproven("Mini"), .noVideo("Mini"), .answered("Mini", 500)]
+    check("connect failure: every message names the Mac", all.allSatisfy { $0.localizedDescription.contains("Mini") })
+    check("connect failure: unreachable uses the pairing wording", ConnectFailure.unreachable("Mini").localizedDescription.hasPrefix("Couldn't reach Mini. Is Porthole sharing on that Mac?"))
+    check("connect failure: unproven says so", ConnectFailure.unproven("mini.local").localizedDescription.hasPrefix("mini.local couldn't prove it is the Mac you paired with."))
+    expect("connect failure: only a refusal ends the retries", (all + [.badAddress("x:"), .refused("no"), .unpaired("no")]).map(\.isFinal),
+           [false, false, false, false, false, true, true, true])
+    expect("connect failure: these two offer to pair again", (all + [.unpaired("no")]).filter(\.needsPairing), [.unproven("Mini"), .unpaired("no")])
+    expect("token failure: a 403 from the host is a refusal", ConnectFailure(tokenReply: .refused("wrong"), status: 403, label: "Mini"), .refused("wrong"))
+    expect("token failure: no longer paired", ConnectFailure(tokenReply: .unpaired("gone"), status: 403, label: "Mini"), .unpaired("gone"))
+    expect("token failure: an answer that isn't sealed for us is unproven", ConnectFailure(tokenReply: .refused("x"), status: 200, label: "Mini"), .unproven("Mini"))
+    expect("token failure: a pause says how long", ConnectFailure(tokenReply: .refused("Try again in 2 minutes."), status: 429, label: "Mini"), .paused("Try again in 2 minutes."))
+    expect("token failure: any other status", ConnectFailure(tokenReply: .refused("x"), status: 500, label: "Mini"), .answered("Mini", 500))
+    expect("connect label: a name with its address", connectLabel(name: "Studio", address: "100.101.102.103"), "Studio (100.101.102.103)")
+    expect("connect label: no name, or the same", [connectLabel(name: nil, address: "mini.local"), connectLabel(name: "mini.local", address: "mini.local")], ["mini.local", "mini.local"])
 }
 
 func helloProofTests() {

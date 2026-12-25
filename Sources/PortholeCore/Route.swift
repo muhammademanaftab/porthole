@@ -50,6 +50,15 @@ func parseIPv6(_ s: String) -> [UInt8]? {
     return withUnsafeBytes(of: &addr) { Array($0) }
 }
 
+public func canonicalLiteral(_ host: String) -> String? {
+    let h = bareHost(host)
+    if let ip = parseDottedQuad(h) { return dottedQuad(ip) }
+    guard let b = parseIPv6(h) else { return nil }
+    if b[0..<10].allSatisfy({ $0 == 0 }) && b[10] == 0xff && b[11] == 0xff { return b[12...].map(String.init).joined(separator: ".") }
+    var text = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+    return inet_ntop(AF_INET6, b, &text, socklen_t(text.count)).map { String(cString: $0) }
+}
+
 public func addressScope(_ host: String) -> AddressScope {
     let h = bareHost(host)
     if let ip = parseDottedQuad(h) { return ipv4Scope(ip) }
@@ -87,11 +96,9 @@ public struct RouteCandidate: Equatable, Sendable {
         self.address = address; self.scope = scope; self.budget = budget; self.expectedID = expectedID; self.saved = saved
     }
 
-    public var mustProve: Bool { !saved }
-
-    public var shouldChallenge: Bool { !saved || scope == .local }
-
-    public var trustedWithoutProof: Bool { saved && scope != .local }
+    public var mustProve: Bool {
+        !(saved && scope == .tailscale && splitHostAddress(address).map { isIPLiteral($0.host) } == true)
+    }
 }
 
 public struct LocalSighting: Equatable, Sendable {
@@ -177,6 +184,24 @@ public enum RoutePlan {
         return list
     }
 
+    public static func literals(_ found: [String]) -> [String] {
+        var out: [String] = []
+        for ip in found.compactMap(canonicalLiteral) where !out.contains(ip) && !isLinkLocalIPv6(ip) { out.append(ip) }
+        return out.filter { !$0.contains(":") } + out.filter { $0.contains(":") }
+    }
+
+    static func isLinkLocalIPv6(_ ip: String) -> Bool {
+        parseIPv6(ip).map { $0[0] == 0xfe && $0[1] & 0xc0 == 0x80 } ?? false
+    }
+
+    public static func targets(for candidate: RouteCandidate, literals: [String]) -> [RouteCandidate] {
+        guard let (host, port) = splitHostAddress(candidate.address) else { return [] }
+        return literals.map { ip in
+            RouteCandidate(address: formatAddress(ip, port: port), scope: addressScope(ip), budget: candidate.budget / Double(literals.count),
+                           expectedID: candidate.expectedID, saved: candidate.saved && isIPLiteral(host))
+        }
+    }
+
     public static func noRouteMessage(mode: RouteMode, hostName: String) -> String {
         switch mode {
         case .local: return "\(hostName) isn't on this network. Settings › General › Connection is set to Same network only."
@@ -184,9 +209,117 @@ public enum RoutePlan {
         case .auto: return "No address is known for \(hostName)."
         }
     }
+}
 
-    public static func stops(status: Int, confirmed: Bool) -> Bool {
-        confirmed && (status == 401 || status == 403)
+public func pinnedSignalingURL(_ sealed: String, to address: String) -> String? {
+    guard let port = URLComponents(string: sealed)?.port, (1...65535).contains(port),
+          let ip = splitHostAddress(address).flatMap({ canonicalLiteral($0.host) }) else { return nil }
+    return "ws://\(ip.contains(":") ? "[\(ip)]" : ip):\(port)"
+}
+
+public func connectLabel(name: String?, address: String) -> String {
+    guard let name, !name.isEmpty, name != address else { return address }
+    return "\(name) (\(address))"
+}
+
+public enum ConnectFailure: LocalizedError, Equatable, Sendable {
+    case badAddress(String)
+    case noRoute(String)
+    case notFound(String)
+    case unreachable(String)
+    case unproven(String)
+    case noVideo(String)
+    case answered(String, Int)
+    case paused(String)
+    case refused(String)
+    case unpaired(String)
+
+    public init(tokenReply: TokenReply, status: Int, label: String) {
+        switch tokenReply {
+        case .unpaired(let why): self = .unpaired(why)
+        case .ok: self = .unproven(label)
+        case .refused(let why):
+            switch status {
+            case 200: self = .unproven(label)
+            case 401, 403: self = .refused(why)
+            case 429: self = .paused(why)
+            default: self = .answered(label, status)
+            }
+        }
+    }
+
+    public var errorDescription: String? {
+        switch self {
+        case .badAddress(let a): return "\"\(a)\" isn't a host address. Use a name or IP, optionally with :port."
+        case .noRoute(let why), .paused(let why), .refused(let why), .unpaired(let why): return why
+        case .notFound(let mac):
+            return "Couldn't find \(mac). Check the name, that the Mac is awake, and that both Macs are on the same network or on Tailscale."
+        case .unreachable(let mac):
+            return "Couldn't reach \(mac). Is Porthole sharing on that Mac? Check that it is awake and that both Macs are on the same network or on Tailscale."
+        case .unproven(let mac):
+            return "\(mac) couldn't prove it is the Mac you paired with. Either that Mac no longer has this pairing, or another machine is using its address. To pair again, choose Connect to Host… and type the code that Mac shows on its own screen."
+        case .noVideo(let mac):
+            return "\(mac) answered, but the video connection didn't start. Restart Porthole on that Mac, and check that its firewall allows Porthole."
+        case .answered(let mac, let status):
+            return "\(mac) answered with an error (HTTP \(status)). Restart Porthole on that Mac and try again."
+        }
+    }
+
+    public var isFinal: Bool {
+        switch self {
+        case .badAddress, .refused, .unpaired: return true
+        default: return false
+        }
+    }
+
+    public var needsPairing: Bool {
+        switch self {
+        case .unproven, .unpaired: return true
+        default: return false
+        }
+    }
+
+    var weight: Int {
+        switch self {
+        case .notFound: return 0
+        case .unreachable: return 1
+        case .unproven: return 3
+        default: return 2
+        }
+    }
+}
+
+public enum HostSearch {
+    public static func connect(plan: [RouteCandidate], label: String,
+                               resolve: @Sendable (String, TimeInterval) async -> [String],
+                               challenge: @Sendable (RouteCandidate) async -> HelloProof.Answer,
+                               connect: @Sendable (RouteCandidate) async throws -> Void,
+                               log: @Sendable (String) -> Void) async throws {
+        var reason = ConnectFailure.notFound(label)
+        func note(_ failure: ConnectFailure) {
+            if failure.weight >= reason.weight { reason = failure }
+        }
+        for candidate in plan {
+            guard let (host, _) = splitHostAddress(candidate.address) else { continue }
+            let found: [String]
+            if let literal = canonicalLiteral(host) { found = [literal] } else { found = await resolve(host, candidate.budget) }
+            for target in RoutePlan.targets(for: candidate, literals: RoutePlan.literals(found)) {
+                if target.mustProve, case .unconfirmed(let hello) = await challenge(target) {
+                    log("route: \(target.address) \(hello == nil ? "didn't answer" : "couldn't prove it is this host")")
+                    note(hello == nil ? .unreachable(label) : .unproven(label))
+                    continue
+                }
+                do {
+                    try await connect(target)
+                    return
+                } catch let failure as ConnectFailure {
+                    if failure.isFinal { throw failure }
+                    log("route: \(target.address) failed: \(failure.localizedDescription)")
+                    note(failure)
+                }
+            }
+        }
+        throw reason
     }
 }
 
@@ -258,16 +391,6 @@ public func routeInfo(remote: IceCandidateFacts?, local: IceCandidateFacts?, tai
     guard let remote, let address = remote.address, !address.isEmpty else { return nil }
     let kind = classifyRoute(remoteAddress: address, remoteType: remote.type, localType: local?.type, localAddress: local?.address, tailscale: tailscale)
     return RouteInfo(kind: kind, address: bareHost(address))
-}
-
-public func helloURL(hostAddress: String) -> URL? {
-    guard let (host, port) = splitHostAddress(hostAddress) else { return nil }
-    var comps = URLComponents()
-    comps.scheme = "http"
-    comps.host = host
-    comps.port = port
-    comps.path = "/hello"
-    return comps.url
 }
 
 public func signalingRoute(address: String) -> RouteInfo? {

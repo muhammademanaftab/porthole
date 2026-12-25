@@ -211,7 +211,8 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
     }
 
     func askText(_ name: String?, _ address: String) -> String {
-        "Type the pairing code from \(name ?? address): on that Mac, click the Porthole menu-bar icon and choose Pair a New Viewer…. Its password works too."
+        "Type the pairing code from \(name ?? address): on that Mac, click the Porthole menu-bar icon and choose Pair a New Viewer…."
+            + (pairAgain.contains(address) ? "" : " Its password works too.")
     }
 
     func reopenRecent(_ p: RecentPortal) {
@@ -305,7 +306,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         hostName = name ?? host
         if let old = connection { Task { await old.disconnect() } }
         picker?.close()
-        let c = Connection(hostAddress: host, credential: credential, hostID: hostID)
+        let c = Connection(hostAddress: host, credential: credential, hostID: hostID, name: name)
         connection = c
         routeChanged(nil)
         c.muted = muted
@@ -370,6 +371,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         Task {
             do {
                 try await c.connect()
+                pairAgain.remove(host)
                 UserDefaults.standard.set(host, forKey: "host")
                 if case .password(let password) = credential, !PasswordStore.save(password, for: host) {
                     VLog.warn("the Keychain refused the password for \(host); it will be asked for again next time")
@@ -378,12 +380,13 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
                 for _ in 0..<50 where c.hostParticipant == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
                 c.requestList()
             } catch {
-                picker.showError(error.localizedDescription)
-                let err = error as NSError
-                if err.domain == "Porthole" && err.code == 403, case .device = credential {
+                guard let failure = error as? ConnectFailure, self.connection === c else { return }
+                picker.showError(failure.localizedDescription)
+                if failure.needsPairing {
                     pairAgain.insert(host)
-                    showConnect(address: host, ask: err.localizedDescription + " Click Connect to ask \(name ?? host) for a new code.")
-                } else if saved && err.domain == "Porthole" && err.code == 401 {
+                    showConnect(address: host)
+                    connectWindow?.showError(failure.localizedDescription)
+                } else if saved, case .refused = failure {
                     showConnect(address: host, ask: "The saved password for \(name ?? host) was refused. " + askText(name, host))
                 }
             }

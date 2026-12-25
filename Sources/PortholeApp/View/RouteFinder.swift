@@ -69,14 +69,14 @@ enum RouteFinder {
         }
         var resolved: [String: String] = [:]
         for name in RoutePlan.namesToResolve(of: hostID, in: hosts) {
-            if let ip = await resolveLocal(name, budget: 1) { resolved[name] = ip }
+            resolved[name] = RoutePlan.literals(await resolve(name, budget: 1)).first { addressScope($0) == .local }
         }
         let local = RoutePlan.sightings(of: hostID, in: hosts, resolved: resolved)
         let known = PasswordStore.trust.addresses(of: hostID)
         return RoutePlan.candidates(mode: mode, saved: saved, hostID: hostID, local: local, known: known)
     }
 
-    nonisolated static func resolveLocal(_ name: String, budget: TimeInterval) async -> String? {
+    nonisolated static func resolve(_ name: String, budget: TimeInterval) async -> [String] {
         final class Once: @unchecked Sendable {
             private let lock = NSLock()
             private var done = false
@@ -84,7 +84,7 @@ enum RouteFinder {
         }
         let once = Once()
         return await withCheckedContinuation { cont in
-            DispatchQueue.global().asyncAfter(deadline: .now() + budget) { if once.claim() { cont.resume(returning: nil) } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + budget) { if once.claim() { cont.resume(returning: []) } }
             DispatchQueue.global().async {
                 var hints = addrinfo(ai_flags: 0, ai_family: AF_UNSPEC, ai_socktype: SOCK_STREAM, ai_protocol: 0,
                                      ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
@@ -101,9 +101,7 @@ enum RouteFinder {
                     }
                     freeaddrinfo(res)
                 }
-                let usable = found.map(bareHost).filter { isIPLiteral($0) && addressScope($0) == .local }
-                let pick = usable.first(where: { parseDottedQuad($0) != nil }) ?? usable.first
-                if once.claim() { cont.resume(returning: pick) }
+                if once.claim() { cont.resume(returning: found) }
             }
         }
     }
@@ -119,7 +117,7 @@ enum RouteFinder {
         return URLSession(configuration: cfg, delegate: RefuseRedirects(), delegateQueue: nil)
     }()
 
-    nonisolated static func fetch(_ url: URL, budget: TimeInterval) async throws -> (Int, Data) {
+    nonisolated static func fetch(_ url: URL, budget: TimeInterval) async -> (Int, Data)? {
         var req = URLRequest(url: url)
         req.timeoutInterval = budget
         let task = Task { try await session.data(for: req) }
@@ -128,17 +126,15 @@ enum RouteFinder {
             task.cancel()
         }
         defer { timer.cancel() }
-        let (data, resp) = try await task.value
-        guard let http = resp as? HTTPURLResponse, let got = http.url, got.host == url.host, got.port == url.port, got.path == url.path else {
-            throw NSError(domain: "Porthole", code: 502, userInfo: [NSLocalizedDescriptionKey: "\(url.host ?? "The host") answered from somewhere else."])
-        }
+        guard let (data, resp) = try? await task.value, let http = resp as? HTTPURLResponse, let got = http.url,
+              got.host == url.host, got.port == url.port, got.path == url.path else { return nil }
         return (http.statusCode, data)
     }
 
     nonisolated static func challenge(_ address: String, credential: ViewerCredential, expectedID: String?, budget: TimeInterval) async -> HelloProof.Answer {
         let nonce = HelloProof.makeNonce()
         guard let (host, _) = splitHostAddress(address), let url = HelloProof.url(hostAddress: address, credential: credential, nonce: nonce),
-              let (status, body) = try? await fetch(url, budget: budget) else { return .unconfirmed(nil) }
+              let (status, body) = await fetch(url, budget: budget) else { return .unconfirmed(nil) }
         return HelloProof.check(status: status, body: body, credential: credential, nonce: nonce, expectedID: expectedID, address: host)
     }
 

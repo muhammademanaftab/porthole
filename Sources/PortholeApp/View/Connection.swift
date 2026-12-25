@@ -8,11 +8,10 @@ final class Connection: NSObject, RoomDelegate {
     let hostAddress: String
     let credential: ViewerCredential
     let hostID: String?
+    let label: String
     private(set) var activeAddress: String?
     private(set) var route: RouteInfo?
     var onRoute: ((RouteInfo?) -> Void)?
-    private var activeScope: AddressScope?
-    private var activeProven = false
     private var sdkReconnecting = false
     private var routeTask: Task<Void, Never>?
     let room = Room()
@@ -39,14 +38,22 @@ final class Connection: NSObject, RoomDelegate {
     var onReconnected: (() -> Void)?
     private var closing = false
     private var reconnecting = false
+    private var unproven = false
+    private var establishing = false
     private var handlersReady = false
     private var attempt = 0
     private var connectedAt: Date?
 
-    init(hostAddress: String, credential: ViewerCredential, hostID: String? = nil) {
+    init(hostAddress: String, credential: ViewerCredential, hostID: String? = nil, name: String? = nil) {
         self.hostAddress = hostAddress
         self.credential = credential
         self.hostID = hostID
+        label = connectLabel(name: name, address: hostAddress)
+    }
+
+    private var isPaired: Bool {
+        if case .device = credential { return true }
+        return false
     }
 
     var hostParticipant: RemoteParticipant? {
@@ -54,8 +61,15 @@ final class Connection: NSObject, RoomDelegate {
     }
 
     func connect() async throws {
+        establishing = true
+        defer { establishing = false }
         do {
             try await connectOnce()
+            if unproven || room.connectionState != .connected {
+                await room.disconnect()
+                unproven = false
+                throw ConnectFailure.unreachable(label)
+            }
             VLog.info("connected to \(hostAddress)\(activeAddress.map { $0 == hostAddress ? "" : " via \($0)" } ?? "")")
         } catch {
             if !(error is CancellationError) { VLog.warn("connect to \(hostAddress) failed: \(error.localizedDescription)") }
@@ -67,77 +81,45 @@ final class Connection: NSObject, RoomDelegate {
         let mode = RouteFinder.mode()
         let plan = await RouteFinder.plan(saved: hostAddress, hostID: hostID, credential: credential, mode: mode)
         guard !closing else { throw CancellationError() }
-        guard !plan.isEmpty else {
-            throw NSError(domain: "Porthole", code: 404, userInfo: [NSLocalizedDescriptionKey: RoutePlan.noRouteMessage(mode: mode, hostName: hostAddress)])
-        }
+        guard !plan.isEmpty else { throw ConnectFailure.noRoute(RoutePlan.noRouteMessage(mode: mode, hostName: label)) }
         VLog.info("route: \(mode.rawValue) mode, trying \(plan.map(\.address).joined(separator: ", "))")
-        var lastError: Error?
-        for (i, candidate) in plan.enumerated() {
-            guard !closing else { throw CancellationError() }
-            let next = i + 1 < plan.count ? plan[i + 1].address : nil
-            var confirmed = candidate.trustedWithoutProof
-            if candidate.shouldChallenge {
-                let answer = await RouteFinder.challenge(candidate.address, credential: credential, expectedID: candidate.expectedID, budget: candidate.budget)
-                if HelloProof.namesOtherHost(answer, expectedID: candidate.expectedID) {
-                    VLog.info("route: \(candidate.address) is a different host\(next.map { "; trying \($0)" } ?? "")")
-                    continue
-                }
-                switch answer {
-                case .confirmed: confirmed = true
-                case .unconfirmed(let hello):
-                    if candidate.mustProve {
-                        VLog.info("route: \(candidate.address) \(hello == nil ? "didn't answer" : "couldn't prove it is this host")\(next.map { "; trying \($0)" } ?? "")")
-                        continue
-                    }
-                    VLog.info("route: saved address \(candidate.address) gave no proof; trying it as before")
-                }
-            }
-            do {
-                try await connect(via: candidate, confirmed: confirmed)
-                return
-            } catch let err as NSError where err.domain == "Porthole" && (err.code == 401 || err.code == 403 || err.code == 400) {
-                throw err
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                lastError = error
-                guard let next else { throw error }
-                VLog.info("route: \(candidate.address) failed (\(error.localizedDescription)); trying \(next)")
-            }
+        switch credential {
+        case .password: try await connect(via: plan[0])
+        case .device:
+            let credential = self.credential
+            try await HostSearch.connect(plan: plan, label: label, resolve: { await RouteFinder.resolve($0, budget: $1) }, challenge: { target in
+                await RouteFinder.challenge(target.address, credential: credential, expectedID: target.expectedID, budget: target.budget)
+            }, connect: { [weak self] target in
+                guard let self else { throw CancellationError() }
+                try await self.connect(via: target)
+            }, log: { VLog.info($0) })
         }
-        throw lastError ?? NSError(domain: "Porthole", code: 404, userInfo: [NSLocalizedDescriptionKey: RoutePlan.noRouteMessage(mode: mode, hostName: hostAddress)])
     }
 
-    private func connect(via candidate: RouteCandidate, confirmed: Bool) async throws {
-        guard let tokenAt = tokenRequest(hostAddress: candidate.address, credential: credential,
-                                         name: shortHostName(ProcessInfo.processInfo.hostName)) else {
-            throw NSError(domain: "Porthole", code: 400, userInfo: [NSLocalizedDescriptionKey:
-                "\"\(candidate.address)\" isn't a host address. Use a name or IP, optionally with :port."])
-        }
-        let (status, data) = try await RouteFinder.fetch(tokenAt.url, budget: candidate.budget)
-        let url: String, token: String
-        switch parseTokenReply(status: status, body: data, openKey: tokenAt.openKey) {
-        case .ok(let u, let t): url = u; token = t
-        case .unpaired(let why) where RoutePlan.stops(status: status, confirmed: confirmed || candidate.saved):
-            throw NSError(domain: "Porthole", code: 403, userInfo: [NSLocalizedDescriptionKey: why])
-        case .refused(let why) where RoutePlan.stops(status: status, confirmed: confirmed || candidate.saved):
-            throw NSError(domain: "Porthole", code: 401, userInfo: [NSLocalizedDescriptionKey: why])
-        case .unpaired(let why), .refused(let why):
-            throw NSError(domain: "Porthole", code: 502, userInfo: [NSLocalizedDescriptionKey:
-                status == 429 ? why : "\(candidate.address) answered HTTP \(status) and couldn't be confirmed as this host."])
-        }
+    private func connect(via target: RouteCandidate) async throws {
+        guard !closing else { throw CancellationError() }
+        guard let tokenAt = tokenRequest(hostAddress: target.address, credential: credential,
+                                         name: shortHostName(ProcessInfo.processInfo.hostName)) else { throw ConnectFailure.badAddress(target.address) }
+        guard let (status, data) = await RouteFinder.fetch(tokenAt.url, budget: target.budget) else { throw ConnectFailure.unreachable(label) }
+        let reply = parseTokenReply(status: status, body: data, openKey: tokenAt.openKey)
+        guard case .ok(let given, let token) = reply else { throw ConnectFailure(tokenReply: reply, status: status, label: label) }
+        guard let url = isPaired ? pinnedSignalingURL(given, to: target.address) : given else { throw ConnectFailure.noVideo(label) }
         try await setUpOnce()
         guard !closing else { throw CancellationError() }
-        try await room.connect(url: url, token: token, connectOptions: ConnectOptions(autoSubscribe: false),
-                               roomOptions: RoomOptions(adaptiveStream: false, dynacast: false))
+        unproven = false
+        do {
+            try await room.connect(url: url, token: token, connectOptions: ConnectOptions(autoSubscribe: false),
+                                   roomOptions: RoomOptions(adaptiveStream: false, dynacast: false))
+        } catch {
+            VLog.warn("route: the video connection through \(target.address) failed: \(error.localizedDescription)")
+            throw closing ? CancellationError() : ConnectFailure.noVideo(label)
+        }
         if closing { await room.disconnect(); throw CancellationError() }
         connectedAt = Date()
         sdkReconnecting = false
-        activeAddress = candidate.address
-        activeScope = candidate.scope
-        activeProven = confirmed && candidate.shouldChallenge
-        VLog.info("route: signaling via \(candidate.address) (\(signalingRoute(address: candidate.address)?.kind.label ?? "unknown"))\(confirmed ? "" : ", unconfirmed")")
-        setRoute(signalingRoute(address: candidate.address), media: false)
+        activeAddress = target.address
+        VLog.info("route: signaling via \(target.address) (\(signalingRoute(address: target.address)?.kind.label ?? "unknown"))")
+        setRoute(signalingRoute(address: target.address), media: false)
         watchRoute()
     }
 
@@ -178,8 +160,6 @@ final class Connection: NSObject, RoomDelegate {
     private func forgetRoute() {
         mediaRouteKnown = false
         activeAddress = nil
-        activeScope = nil
-        activeProven = false
         setRoute(nil, media: false)
     }
 
@@ -189,7 +169,10 @@ final class Connection: NSObject, RoomDelegate {
         try await room.registerTextStreamHandler(for: clipboardTopic) { [weak self] reader, identity in
             guard identity.stringValue == "host",
                   let text = try await ClipboardSync.collect(reader, declaredBytes: reader.info.totalLength) else { return }
-            Task { @MainActor [weak self] in self?.onClipboard?(text) }
+            Task { @MainActor [weak self] in
+                guard let self, !self.unproven else { return }
+                self.onClipboard?(text)
+            }
         }
         try await room.registerByteStreamHandler(for: iconTopic) { [weak self] reader, identity in
             guard identity.stringValue == "host", let win = AppIcon.window(from: reader.info.attributes) else { return }
@@ -230,7 +213,11 @@ final class Connection: NSObject, RoomDelegate {
         reconnecting = true
         gaveUp = false
         defer { reconnecting = false }
-        if dropFirst { await room.disconnect() }
+        if dropFirst {
+            await room.disconnect()
+            unproven = false
+            sdkReconnecting = false
+        }
         forgetRoute()
         onLink?(.reconnecting)
         VLog.info("lost the connection to \(hostAddress); reconnecting")
@@ -251,7 +238,7 @@ final class Connection: NSObject, RoomDelegate {
                 onReconnected?()
                 for (id, then) in queued where pending[id] == nil { open(id, then: then) }
                 return
-            } catch let err as NSError where err.domain == "Porthole" && (err.code == 401 || err.code == 403) {
+            } catch let err as ConnectFailure where err.isFinal {
                 gaveUp = true
                 onLink?(.disconnected(err.localizedDescription))
                 onError?(err.localizedDescription)
@@ -272,8 +259,8 @@ final class Connection: NSObject, RoomDelegate {
     private lazy var outbox: AsyncStream<(Data, Bool)>.Continuation = {
         let (stream, cont) = AsyncStream<(Data, Bool)>.makeStream(bufferingPolicy: .bufferingNewest(256))
         let room = self.room
-        Task {
-            for await (data, reliable) in stream {
+        Task { [weak self] in
+            for await (data, reliable) in stream where self?.unproven == false {
                 let opts = DataPublishOptions(destinationIdentities: [Participant.Identity(from: "host")],
                                               topic: portholeTopic, reliable: reliable)
                 try? await room.localParticipant.publish(data: data, options: opts)
@@ -294,6 +281,7 @@ final class Connection: NSObject, RoomDelegate {
     }
 
     func sendClipboard(_ text: String) {
+        guard !unproven else { return }
         let opts = StreamTextOptions(topic: clipboardTopic, destinationIdentities: [Participant.Identity(from: "host")])
         Task { _ = try? await room.localParticipant.sendText(text, options: opts) }
     }
@@ -396,6 +384,7 @@ final class Connection: NSObject, RoomDelegate {
                           forTopic topic: String, encryptionType: EncryptionType) {
         guard topic == portholeTopic, participant?.identity?.stringValue == "host", let m = Message.decode(data) else { return }
         Task { @MainActor in
+            guard !self.unproven else { return }
             switch m.t {
             case .windows:
                 self.listAnswered = true
@@ -464,9 +453,13 @@ final class Connection: NSObject, RoomDelegate {
     nonisolated func room(_ room: Room, didStartReconnectWithMode reconnectMode: ReconnectMode) {
         Task { @MainActor in
             guard !self.closing else { return }
+            if self.isPaired {
+                self.unproven = true
+                if !self.establishing { await self.reconnect(dropFirst: true) }
+                return
+            }
             self.sdkReconnecting = true
             self.onLink?(.reconnecting)
-            self.checkLocalRouteStillThere()
         }
     }
 
@@ -474,20 +467,6 @@ final class Connection: NSObject, RoomDelegate {
         Task { @MainActor in
             self.sdkReconnecting = false
             if !self.closing { self.onLink?(.connected) }
-        }
-    }
-
-    private func checkLocalRouteStillThere() {
-        guard let address = activeAddress, activeScope == .local, activeProven else { return }
-        Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 3_000_000_000)
-            guard let self, self.sdkReconnecting, !self.closing, !self.reconnecting, self.activeAddress == address else { return }
-            if case .confirmed = await RouteFinder.challenge(address, credential: self.credential, expectedID: self.hostID.flatMap { DeviceIdentity.isValidID($0) ? $0 : nil },
-                                                             budget: RoutePlan.localBudget) { return }
-            guard self.sdkReconnecting, !self.closing, !self.reconnecting, self.activeAddress == address else { return }
-            VLog.info("route: \(address) stopped answering while reconnecting; picking a route again")
-            self.sdkReconnecting = false
-            await self.reconnect(dropFirst: true)
         }
     }
 }
