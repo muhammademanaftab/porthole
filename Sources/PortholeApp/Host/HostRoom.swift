@@ -272,7 +272,7 @@ final class HostRoom: NSObject, RoomDelegate {
             }
             let screen = StageLayout.screenSize(width: m.sw, height: m.sh)
             if WholeMac.isScreen(id) { await openScreen(id, by: who, screen: screen, prefs: StreamPrefs(open: m)); return }
-            await open(id, by: who, anyWindow: guest?.isPicker ?? false, screen: screen, prefs: StreamPrefs(open: m))
+            await open(id, by: who, named: guest.map { GuestAccess.covers($0, win: id, parent: nil) } ?? false, screen: screen, prefs: StreamPrefs(open: m))
         case .close:
             guard let id = m.win else { return }
             await release(id, by: who)
@@ -333,11 +333,11 @@ final class HostRoom: NSObject, RoomDelegate {
         tracker.parent(of: child).flatMap { guestFamilies.has(child, of: $0) ? $0 : nil }
     }
 
-    private func open(_ id: UInt32, by who: String, anyWindow: Bool, screen: CGSize?, prefs: StreamPrefs) async {
+    private func open(_ id: UInt32, by who: String, named: Bool, screen: CGSize?, prefs: StreamPrefs) async {
         let parentOfCompanion = tracker.parent(of: id)
         let companion = parentOfCompanion != nil
         let offered = parentOfCompanion.map { tracker.mayOpen(id, by: who, parentViewers: registry.viewers[$0] ?? []) } ?? false
-        guard !companion || offered || anyWindow else { return }
+        guard !companion || offered || named else { return }
         if tracker.wasCompanion(id) {
             var reply = Message(.error); reply.win = id; reply.msg = "That dialog has closed."
             await send(reply, to: who)
@@ -488,7 +488,7 @@ final class HostRoom: NSObject, RoomDelegate {
     private func pollCompanions() {
         input.releaseKeysWithoutKeyboard(of: GuestIdentity.isGuest)
         let parents = parentIDs.filter { registry.live.contains($0) }
-        let withGuests = parents.filter { registry.viewers[$0]?.contains(where: GuestIdentity.isGuest) == true }
+        let withGuests = registry.live.filter { registry.viewers[$0]?.contains(where: GuestIdentity.isGuest) == true }
         let enabled = companionsEnabled()
         guard !parents.isEmpty, enabled || !withGuests.isEmpty else {
             guestFamilies = GuestFamilies()
@@ -506,7 +506,7 @@ final class HostRoom: NSObject, RoomDelegate {
         let byID = Dictionary(windows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let familiesBefore = guestFamilies
-        guestFamilies.keep(parents: Set(withGuests), onScreen: Set(byID.keys))
+        guestFamilies.keep(parents: withGuests, onScreen: Set(byID.keys))
         guestPaces = guestPaces.filter { withGuests.contains($0.key) }
         for p in withGuests { if let w = byID[p] { findGuestFamily(of: w, among: windows, appActive: w.pid == front) } }
         var actions: [CompanionTracker.Action] = []
