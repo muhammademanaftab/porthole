@@ -559,7 +559,7 @@ final class HostRoom: NSObject, RoomDelegate {
     private func guestAsked(_ who: String, _ link: ShareLink) async {
         switch RemoteControlSwitch.answer(ask: link, switchOn: guestControlSwitch(), controlling: controlling.contains(who)) {
         case .alreadyControlling: await sendControlState(who)
-        case .granted: await setControl(who, true, why: "asked, and Allow Remote Control is on")
+        case .granted: await setControl(who, true, why: "asked on a control link, and Allow Remote Control is on")
         case .prompt:
             guard asking[who] == nil else { return }
             Log.info("guest \(who) asks to control (link \(link.id)); waiting for the host", .trust)
@@ -602,7 +602,7 @@ final class HostRoom: NSObject, RoomDelegate {
             let on = guestControlSwitch()
             for who in guestIdentities {
                 guard let link = guestLink?(who) else { continue }
-                if on, asking[who] != nil || link.control { await setControl(who, true, why: "Allow Remote Control was turned on") }
+                if on, link.control { await setControl(who, true, why: "Allow Remote Control was turned on") }
                 if !on, controlling.contains(who) { await setControl(who, false, why: "Allow Remote Control was turned off") }
             }
         }

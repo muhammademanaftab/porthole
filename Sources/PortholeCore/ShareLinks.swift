@@ -246,7 +246,7 @@ public enum RemoteControlSwitch {
 
     public static func answer(ask link: ShareLink, switchOn: Bool, controlling: Bool) -> AskAnswer {
         if controlling { return .alreadyControlling }
-        return switchOn ? .granted : .prompt
+        return controlsAtOnce(link, switchOn: switchOn) ? .granted : .prompt
     }
 }
 
@@ -355,7 +355,6 @@ public enum ShareText {
         let what = body["window"] != nil ? (body["label"] as? String ?? "one window") : "the window picker"
         var access = control ? "guests may type and click" : "view only; a guest can ask to control"
         if control && !allow { access = "a control link, but Allow Remote Control is off, so guests watch and ask" }
-        if !control && allow { access = "view only; Allow Remote Control is on, so a guest who asks may control at once" }
         let expires = (body["expires"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
         let left = expires.map { formatDuration($0.timeIntervalSince(now)) } ?? "?"
         let id = body["id"] as? String ?? "?"

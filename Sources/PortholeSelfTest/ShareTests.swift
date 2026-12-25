@@ -150,7 +150,8 @@ private func controlSwitchTests() {
     check("allow remote control: a control link controls at once when on", RemoteControlSwitch.controlsAtOnce(ctl, switchOn: true))
     check("allow remote control: a control link watches when off", !RemoteControlSwitch.controlsAtOnce(ctl, switchOn: false))
     check("allow remote control: a view-only link never controls at once", !RemoteControlSwitch.controlsAtOnce(view, switchOn: true))
-    expect("ask: switch on answers yes at once", RemoteControlSwitch.answer(ask: view, switchOn: true, controlling: false), .granted)
+    expect("ask: a control link is let in at once when the switch is on", RemoteControlSwitch.answer(ask: ctl, switchOn: true, controlling: false), .granted)
+    expect("ask: a view-only link waits for the host even when the switch is on", RemoteControlSwitch.answer(ask: view, switchOn: true, controlling: false), .prompt)
     expect("ask: switch off waits for the host", RemoteControlSwitch.answer(ask: view, switchOn: false, controlling: false), .prompt)
     expect("ask: a control link with the switch off also waits", RemoteControlSwitch.answer(ask: ctl, switchOn: false, controlling: false), .prompt)
     expect("ask: already controlling is no new prompt", RemoteControlSwitch.answer(ask: view, switchOn: false, controlling: true), .alreadyControlling)
@@ -321,6 +322,8 @@ private func shareCLITests() {
     check("cli share: says view only, the expiry and how to revoke", text.contains("view only") && text.contains("Expires in 1d 0h") && text.contains("porthole share --revoke 0a1b2c3d"))
     let ctl = ShareText.minted(["id": "x", "control": true, "allowRemoteControl": false, "links": []])
     check("cli share: a control link with the switch off says guests ask", ctl.contains("Allow Remote Control is off"))
+    let viewOnly = ShareText.minted(["id": "x", "control": false, "allowRemoteControl": true, "links": []])
+    check("cli share: a view-only link reads the same with the switch on", viewOnly.contains("view only; a guest can ask to control") && !viewOnly.contains("at once"))
     check("cli share list: shows the switch and each link", ShareText.list([["id": "0a1b2c3d", "control": true, "label": "Safari",
         "expires": ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: 3600))]], allowControl: true, now: Date(timeIntervalSince1970: 0))
         == "Allow Remote Control: on\n0a1b2c3d  control 1h 00m   Safari")

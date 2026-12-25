@@ -96,7 +96,7 @@ enum StatusMenu {
         add(menu, m.shareLinks == 0 ? "Shared Links…" : "Shared Links (\(m.shareLinks))…", #selector(HostApp.showSharedLinks), "", target, symbol: "link.badge.plus")
         let control = add(menu, m.controlOverridden ? "Allow Remote Control (set for this run)" : "Allow Remote Control", #selector(HostApp.toggleAllowControl), "", target)
         control.state = m.allowControl ? .on : .off
-        control.toolTip = "One switch for every share link: on, control links may type and click and a guest who asks is let in at once; off, every link watches and guests ask you."
+        control.toolTip = "One switch for every share link: on, control links may type and click at once; off, every link watches. A guest who asks on a view-only link always waits for you."
 
         menu.addItem(.separator())
         add(menu, "Pair a New Viewer…", #selector(HostApp.pairViewer), "p", target, symbol: "plus.circle")

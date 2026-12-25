@@ -411,7 +411,7 @@ final class SharingPane: NSViewController {
         linksLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         let shareButtons = Form.row([Form.button("Share Window…", self, #selector(shareWindow)), Form.button("Shared Links…", self, #selector(showLinks))])
         let guestsColumn = Form.column([shareButtons, linksLabel, allowControl,
-                                        Form.note("One switch for every share link. On: control links may type and click, and a view-only guest who asks is let in at once. Off: every link watches, and a guest who asks waits for you to allow it. PORTHOLE_SHARE_ALLOW_CONTROL=0|1 sets it for one run.")], spacing: 6)
+                                        Form.note("One switch for every share link. On: control links may type and click at once. Off: every link watches. Either way, a guest who asks on a view-only link waits for you to allow it. PORTHOLE_SHARE_ALLOW_CONTROL=0|1 sets it for one run.")], spacing: 6)
         let grid = Form.grid([
             [Form.label("Viewers:"), viewers],
             [Form.label("Guests:"), guestsColumn],

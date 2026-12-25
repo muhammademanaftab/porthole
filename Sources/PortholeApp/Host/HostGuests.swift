@@ -111,7 +111,6 @@ final class HostGuests {
         UserDefaults.standard.set(on, forKey: RemoteControlSwitch.settingKey)
         Log.info("settings: allow remote control \(on ? "on" : "off")\(switchOverridden ? " (saved; \(RemoteControlSwitch.envKey) decides this run)" : "")", .trust)
         host?.controlSwitchChanged()
-        if allowControl { for who in Array(prompts.keys) { closePrompt(who) } }
         changed()
     }
 
@@ -266,7 +265,7 @@ final class GuestAskPanel: GuardedPanel {
         icon.contentTintColor = .controlAccentColor
         let head = NSTextField(wrappingLabelWithString: "A guest wants to control \(link.isPicker ? "this Mac's shared windows" : "“\(link.label)”")")
         head.font = .boldSystemFont(ofSize: 13)
-        let body = NSTextField(wrappingLabelWithString: "They opened a share link (\(link.id), \(link.accessLabel.lowercased())). Allow lets them type and click in it until they leave. Turn on Allow Remote Control in the menu to answer yes at once.")
+        let body = NSTextField(wrappingLabelWithString: "They opened a share link (\(link.id), \(link.accessLabel.lowercased())). Allow lets them type and click in it until they leave. To let guests control without asking, make a link that says they may type and click, and turn on Allow Remote Control in the menu.")
         body.font = .systemFont(ofSize: 11)
         body.textColor = .secondaryLabelColor
         let deny = ClickAction { answer(false) }
@@ -366,7 +365,7 @@ final class ShareWindowPanel: GuardedPanel {
 
     private func refreshNote() {
         controlNote.stringValue = guests.allowControl
-            ? "Allow Remote Control is on: a control link may type and click at once, and a view-only guest who asks is let in at once."
+            ? "Allow Remote Control is on: with this ticked, guests may type and click at once. Without it they watch, and a guest who asks to control waits for you to answer here."
             : "Allow Remote Control is off: every link watches, and a guest who asks to control waits for you to answer here."
     }
 
