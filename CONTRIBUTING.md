@@ -30,6 +30,7 @@ The first build downloads the LiveKit and WebRTC libraries, about 700 MB, so it 
 - `Sources/PortholeApp` is the app: the host (the Mac you share) and the viewer in one process.
 - `Sources/PortholeCLI` is the `porthole` command.
 - `web/` is the browser viewer. `porthole-core.js` holds its logic and `web/tests` checks it.
+- The version and build number are in `Sources/PortholeCore/CLICommand.swift` and nowhere else.
 
 ## Run the tests
 
@@ -49,7 +50,9 @@ If you changed how the app is built or packaged, also run:
 scripts/bundle.sh && scripts/check-bundle.sh
 ```
 
-CI runs these for every pull request: the tests on macOS 15 and macOS 26, the web tests on Linux as well, and the bundle checks on macOS 26.
+`bundle.sh` copies the LiveKit server from Homebrew. That is fine for your own Macs, but its licence texts are missing, so `scripts/package.sh` refuses to make a download from it. To build a server that has them, use `scripts/build-livekit.sh` (it needs Go 1.27.5 or later) and pass the path it prints as `LIVEKIT_SERVER` to `bundle.sh`.
+
+CI runs these for every pull request: the tests on macOS 15 and macOS 26, the web tests on Linux as well, and the bundle checks on macOS 26. A pull request that changes the scripts, the licences or the packages also runs the release build, without publishing anything.
 
 ## Try your change
 
@@ -76,9 +79,9 @@ Pull requests are reviewed against these, so checking them first saves a round t
 
 - **No code comments.** Names and tests carry the meaning.
 - **Tests come with the change.** Logic goes in `PortholeCore` with checks in `PortholeSelfTest`. Browser logic goes in `web/porthole-core.js` with tests in `web/tests`. For a bug, add a check that fails before the fix.
-- **No new dependencies** without an issue that agrees to them first. Porthole depends on the LiveKit SDK and nothing else.
+- **No new dependencies** without an issue that agrees to them first. Porthole depends on the LiveKit SDK and nothing else. Whatever goes into the app needs its licence text there too. [THIRD_PARTY.md](THIRD_PARTY.md) says where the texts come from. An update to a new major version of WebRTC needs new texts in `licences/webrtc.md`, and `check-bundle.sh` fails until its first line names that version.
 - **Plain English** in the app, the command output and the docs. No hype words, and no em dashes: use commas, full stops, colons or brackets.
-- **Never weaken a security check** to make something easier. Pairing, share links and the guess limits are described in [docs/design.md](docs/design.md); a change there needs its reasoning in the pull request.
+- **Never weaken a security check** to make something easier. Pairing, share links and the guess limits are described in [docs/design.md](docs/design.md), and [SECURITY.md](SECURITY.md) lists what users can rely on. A change there needs its reasoning in the pull request, and both pages must still be true afterwards.
 
 ## Privacy
 
