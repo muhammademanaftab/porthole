@@ -8,7 +8,6 @@ final class HostTrust: NSObject, RoomDelegate {
     let store = TrustStore(directory: HostConfig.directory)
     let identity = DeviceIdentity.loadOrCreate(in: HostConfig.directory)
     let localSecret = LocalSecret.create(in: HostConfig.directory)
-    private var revoked = RevokedDevices()
     private let config: HostConfig
     private weak var host: HostRoom?
     private var pairingWindow: PairingWindow?
@@ -23,6 +22,8 @@ final class HostTrust: NSObject, RoomDelegate {
         self.host = host
         host.room.add(delegate: self)
         host.accepts = { [weak self] who in self?.accepts(who) ?? false }
+        let t = Timer(timeInterval: 3, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.removeUnpaired() } }
+        RunLoop.main.add(t, forMode: .common)
     }
 
     private var window: PairingWindow {
@@ -64,29 +65,35 @@ final class HostTrust: NSObject, RoomDelegate {
     }
 
     func accepts(_ identity: String) -> Bool {
-        revoked.accepts(identity, isPaired: store.isPaired)
+        acceptsIdentity(identity, isPaired: store.isPaired)
     }
 
     private func revoke(_ device: PairedDevice) {
-        revoked.revoke(device.id)
         Log.info("unpaired \(device.name) (\(device.id))", .trust)
         pairedWindow?.reload()
-        guard let host else { return }
-        let ids = identities(host.room.remoteParticipants.keys.map(\.stringValue), of: device.id)
-        for who in ids { Task { await remove(who) } }
+        removeUnpaired()
     }
 
-    private func remove(_ identity: String) async {
-        await RoomAdmin.remove(identity, config: config, why: "after unpairing")
+    private func removeUnpaired() {
+        guard let host else { return }
+        let ids = revokedIdentities(host.room.remoteParticipants.keys.map(\.stringValue), isPaired: store.isPaired)
+        guard !ids.isEmpty else { return }
+        Task { await host.updateTrackPermissions() }
+        for who in ids {
+            Log.info("\(who) belongs to an unpaired Mac; disconnecting it", .trust)
+            Task { await RoomAdmin.remove(who, config: config, why: "after unpairing") }
+        }
+    }
+
+    nonisolated func roomDidConnect(_ room: Room) {
+        Task { @MainActor in self.removeUnpaired() }
+    }
+
+    nonisolated func roomDidReconnect(_ room: Room) {
+        Task { @MainActor in self.removeUnpaired() }
     }
 
     nonisolated func room(_ room: Room, participantDidConnect participant: RemoteParticipant) {
-        guard let who = participant.identity?.stringValue, let device = deviceID(fromIdentity: who) else { return }
-        Task { @MainActor in
-            guard !self.store.isPaired(device) else { return }
-            self.revoked.revoke(device)
-            Log.info("\(who) belongs to an unpaired Mac; disconnecting it", .trust)
-            await self.remove(who)
-        }
+        Task { @MainActor in self.removeUnpaired() }
     }
 }

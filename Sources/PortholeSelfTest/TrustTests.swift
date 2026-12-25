@@ -161,7 +161,6 @@ private func tokenAuthTests() {
     let ids = ["host", "view-a-s", "view-b-s.\(viewerA)", "view-c-t.\(viewerA)", "view-d-s.\(viewerB)"]
     expect("revoked: only identities of devices no longer paired", revokedIdentities(ids, isPaired: { $0 == viewerB }),
            ["view-b-s.\(viewerA)", "view-c-t.\(viewerA)"])
-    expect("identities of a device: every connection of that device", identities(ids, of: viewerB), ["view-d-s.\(viewerB)"])
 
     let keys = AccessToken(apiKey: "k", apiSecret: "s")
     let admin = claims(keys.make(identity: "host-admin", room: "porthole", canPublish: false, ttl: 60, roomAdmin: true))
@@ -547,14 +546,12 @@ private func budgetTests() {
            GuessBudget.decode(try? Data(contentsOf: file)).secondsPaused(now: t0.addingTimeInterval(10)), nil)
     expect("budget file: and that code pairs at once", restarted.redeem("000005", device: c), .accepted)
 
-    var revoked = RevokedDevices()
     let ident = pairedIdentity(name: "air", suffix: "s", device: viewerA)
-    check("revoked: a paired viewer's messages count", revoked.accepts(ident, isPaired: { _ in false }))
-    revoked.revoke(viewerA)
-    check("revoked: after unpairing its messages are ignored", !revoked.accepts(ident, isPaired: { _ in false }))
-    check("revoked: password viewers are unaffected", revoked.accepts("view-browser-abcd", isPaired: { _ in false }))
-    check("revoked: other devices are unaffected", revoked.accepts(pairedIdentity(name: "b", suffix: "s", device: viewerB), isPaired: { _ in false }))
-    check("revoked: pairing again lifts it", revoked.accepts(ident, isPaired: { $0 == viewerA }) && revoked.ids.isEmpty)
+    check("identity: a paired Mac's messages count", acceptsIdentity(ident, isPaired: { $0 == viewerA }))
+    check("identity: a Mac that isn't paired is ignored, whether or not it was unpaired in this run", !acceptsIdentity(ident, isPaired: { _ in false }))
+    check("identity: another Mac's pairing doesn't help", !acceptsIdentity(ident, isPaired: { $0 == viewerB }))
+    check("identity: password viewers and guests carry no device and are unaffected",
+          acceptsIdentity("view-browser-abcd", isPaired: { _ in false }) && acceptsIdentity(GuestIdentity.make(link: "abc", client: nil), isPaired: { _ in false }))
 
     let sdir = tempDir()
     defer { try? FileManager.default.removeItem(at: sdir) }
@@ -718,10 +715,9 @@ private func privateFileTests() {
     check("trust cache: a change written by another store is seen", !store.isPaired(viewerA))
     _ = store.pair(id: viewerB, name: "Studio", secret: "s2")
     check("trust cache: its own writes are seen at once", store.isPaired(viewerB) && store.verify(id: viewerB, secret: "s2") != nil)
-    var revoked = RevokedDevices()
-    revoked.revoke(viewerA)
     let ident = pairedIdentity(name: "air", suffix: "s", device: viewerA)
     let before = store.fileReads
-    for _ in 0..<200 { _ = revoked.accepts(ident, isPaired: store.isPaired) }
-    expect("revoked: messages from a revoked Mac do not re-read the trust file", store.fileReads - before <= 1, true)
+    for _ in 0..<200 { _ = acceptsIdentity(ident, isPaired: store.isPaired) }
+    expect("identity: messages from an unpaired Mac do not re-read the trust file", store.fileReads - before <= 1, true)
+    check("identity: a restarted host still refuses the unpaired Mac", !acceptsIdentity(ident, isPaired: TrustStore(directory: dir).isPaired))
 }

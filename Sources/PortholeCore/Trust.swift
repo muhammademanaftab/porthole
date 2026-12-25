@@ -219,27 +219,12 @@ public func deviceID(fromIdentity identity: String) -> String? {
     return DeviceIdentity.isValidID(id) ? id : nil
 }
 
+public func acceptsIdentity(_ identity: String, isPaired: (String) -> Bool) -> Bool {
+    deviceID(fromIdentity: identity).map(isPaired) ?? true
+}
+
 public func revokedIdentities(_ identities: [String], isPaired: (String) -> Bool) -> [String] {
-    identities.filter { deviceID(fromIdentity: $0).map { !isPaired($0) } ?? false }
-}
-
-public struct RevokedDevices: Equatable, Sendable {
-    public private(set) var ids: Set<String> = []
-
-    public init() {}
-
-    public mutating func revoke(_ device: String) { ids.insert(device) }
-
-    public mutating func accepts(_ identity: String, isPaired: (String) -> Bool) -> Bool {
-        guard let device = deviceID(fromIdentity: identity), ids.contains(device) else { return true }
-        guard isPaired(device) else { return false }
-        ids.remove(device)
-        return true
-    }
-}
-
-public func identities(_ identities: [String], of device: String) -> [String] {
-    identities.filter { deviceID(fromIdentity: $0) == device }
+    identities.filter { !acceptsIdentity($0, isPaired: isPaired) }
 }
 
 public enum ViewerCredential: Equatable, Sendable {
