@@ -102,7 +102,7 @@
 
   function keyMessages(e, down, isMac, winId, held) {
     const shortcut = isMac ? e.metaKey : e.ctrlKey;
-    if (shortcut && e.code === 'KeyV') return { prevent: false, send: [] };
+    if (shortcut && e.code === 'KeyV' && (down || !held.has(e.code))) return { prevent: false, send: [] };
     const code = KEYS[e.code];
     if (code === undefined) {
       return { prevent: true, send: (down && isChar(e.key)) ? [{ t: 'text', win: winId, s: e.key }] : [] };

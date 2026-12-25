@@ -405,6 +405,16 @@ test('keyMessages: paste shortcut is left to the browser paste event', () => {
   assert.equal(keyMessages(key('KeyV', 'v', { metaKey: true }), true, false, 7, new Set()).send[0].code, 9);
 });
 
+test('keyMessages: V pressed before the paste shortcut key is still released', () => {
+  for (const [isMac, mod] of [[true, 'metaKey'], [false, 'ctrlKey']]) {
+    const held = new Set();
+    keyMessages(key('KeyV', 'v'), true, isMac, 7, held);
+    assert.deepEqual(keyMessages(key('KeyV', 'v', { [mod]: true }), true, isMac, 7, held), { prevent: false, send: [] });
+    assert.deepEqual(keyMessages(key('KeyV', 'v', { [mod]: true }), false, isMac, 7, held).send.map(m => [m.code, m.down]), [[9, false]]);
+    assert.deepEqual(keyMessages(key('KeyV', 'v', { [mod]: true }), false, isMac, 7, held), { prevent: false, send: [] });
+  }
+});
+
 test('keyMessages: unmapped keys with a printable character are sent as text on keydown only', () => {
   assert.deepEqual(keyMessages(key('', '¥'), true, true, 7, new Set()), { prevent: true, send: [{ t: 'text', win: 7, s: '¥' }] });
   assert.deepEqual(keyMessages(key('', '¥'), false, true, 7, new Set()), { prevent: true, send: [] });
