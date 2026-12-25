@@ -121,7 +121,7 @@ test('btnOf maps DOM buttons to the protocol: left 0, right 1, middle 2', () => 
   assert.equal(btnOf({ button: 1 }), 2);
 });
 
-test('btnOf sends Back and Forward as their plain button numbers, like the Mac viewer', () => {
+test('btnOf keeps the numbers of Back and Forward', () => {
   assert.equal(btnOf({ button: 3 }), 3);
   assert.equal(btnOf({ button: 4 }), 4);
   assert.equal(btnOf({ button: -1 }), null);
@@ -197,7 +197,7 @@ test('pointer: press on the letterbox bar is ignored and holds nothing', () => {
   assert.equal(p.held, 0);
 });
 
-test('pointer: Back and Forward press, drag and release with their own numbers', () => {
+test('pointer: Back and Forward press, drag and release as the middle button with their number in code, like the Mac viewer', () => {
   for (const button of [3, 4]) {
     const p = createPointer(7, true);
     const buttons = 1 << button;
@@ -206,7 +206,14 @@ test('pointer: Back and Forward press, drag and release with their own numbers',
       ...p.move(pev(-1, 420, 300, { buttons }), geom, 1100),
       ...p.up(pev(button, 420, 300, { buttons: 0 }), geom),
     ];
-    assert.deepEqual(kinds(sent), [['down', button], ['drag', button], ['up', button]]);
+    assert.deepEqual(sent.map(o => [o.msg.kind, o.msg.btn, o.msg.code]), [['down', 2, button], ['drag', 2, button], ['up', 2, button]]);
+  }
+});
+
+test('pointer: left, right and middle carry no code', () => {
+  for (const button of [0, 1, 2]) {
+    const p = createPointer(7, true);
+    assert.equal('code' in p.down(pev(button, 400, 300), geom, 1000)[0].msg, false);
   }
 });
 

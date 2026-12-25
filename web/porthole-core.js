@@ -54,7 +54,7 @@
     let held = 0, owner = null, last = null, lastMove = 0;
     const clicks = {};
     const at = (e, g, clamp) => norm(e.clientX, e.clientY, g.rect, g.vw, g.vh, clamp);
-    const mouse = (kind, btn, p, rest) => ({ msg: { t: 'mouse', win: winId, kind, btn, x: p.x, y: p.y, ...rest }, reliable: kind !== 'move' });
+    const mouse = (kind, btn, p, rest) => ({ msg: { t: 'mouse', win: winId, kind, btn: Math.min(btn, 2), ...(btn > 2 && { code: btn }), x: p.x, y: p.y, ...rest }, reliable: kind !== 'move' });
     function press(e, g, now) {
       const btn = btnOf(e);
       const p = btn === null ? null : at(e, g, false);
