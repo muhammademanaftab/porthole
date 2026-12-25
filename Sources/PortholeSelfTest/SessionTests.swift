@@ -124,6 +124,7 @@ private func heldInputTests() {
     h.press(.button(0), by: "A", window: 2, at: CGPoint(x: 5, y: 6))
     check("held input: what a viewer pressed is held by that viewer alone", h.isHeld(.key(cmd), by: "A") && !h.isHeld(.key(cmd), by: "B"))
     expect("held input: a held button remembers where it was pressed", h.point(of: .button(0), by: "A"), CGPoint(x: 5, y: 6))
+    expect("held input: and in which window", h.window(of: .button(0), by: "A"), 2)
     h.move(.button(0), by: "A", to: CGPoint(x: 9, y: 9))
     expect("held input: and where it was dragged", h.point(of: .button(0), by: "A"), CGPoint(x: 9, y: 9))
     h.move(.button(1), by: "A", to: CGPoint(x: 1, y: 1))

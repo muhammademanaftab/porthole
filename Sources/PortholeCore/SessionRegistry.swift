@@ -149,11 +149,20 @@ public struct HeldInput: Sendable {
 
     public func point(of item: Item, by who: String) -> CGPoint? { presses[Press(who: who, item: item)]?.point }
 
+    public func window(of item: Item, by who: String) -> UInt32? { presses[Press(who: who, item: item)]?.window }
+
     public func modifiers(by who: String? = nil) -> Modifiers {
         presses.reduce(into: Modifiers()) { out, held in
             guard who == nil || held.key.who == who, Self.isModifier(held.key.item) else { return }
             out.formUnion(held.value.mods)
         }
+    }
+
+    public func modifierFlags(code: UInt16, down: Bool, asked: Modifiers, by who: String) -> Modifiers {
+        guard !down else { return asked }
+        var left = self
+        left.release(.key(code), by: who)
+        return asked.intersection(left.modifiers(by: who))
     }
 
     public var keyHolders: Set<Holder> {

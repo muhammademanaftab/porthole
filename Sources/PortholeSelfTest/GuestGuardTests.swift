@@ -11,6 +11,7 @@ func guestGuardTests() {
     injectedClickTests()
     guestPointerTests()
     guestPaceTests()
+    guestModifierTests()
 }
 
 private func injectedTextTests() {
@@ -193,4 +194,18 @@ private func guestPaceTests() {
     check("guest pace: it rests ten times as long as the raise took", !pace.mayRaise(now: 101.09) && pace.mayRaise(now: 101.11))
     pace.raised(from: 200, to: 200.001)
     check("guest pace: a quick raise hardly rests", pace.mayRaise(now: 200.02))
+}
+
+private func guestModifierTests() {
+    let cmd: UInt16 = 55, shift: UInt16 = 56
+    var held = HeldInput()
+    expect("guest modifiers: a press carries what the guest says", held.modifierFlags(code: cmd, down: true, asked: [.command], by: "g"), [.command])
+    expect("guest modifiers: a release with nothing else held carries none, whatever it says",
+           held.modifierFlags(code: cmd, down: false, asked: [.command, .option], by: "g"), [])
+    held.press(.key(cmd), by: "g", window: 1, mods: [.command])
+    held.press(.key(shift), by: "g", window: 1, mods: [.command, .shift])
+    expect("guest modifiers: releasing one of two keeps the other", held.modifierFlags(code: cmd, down: false, asked: [.shift], by: "g"), [.shift])
+    expect("guest modifiers: a release can't add one that was never pressed", held.modifierFlags(code: cmd, down: false, asked: [.shift, .control], by: "g"), [.shift])
+    held.release(.key(cmd), by: "g")
+    expect("guest modifiers: the last release carries none", held.modifierFlags(code: shift, down: false, asked: [.shift], by: "g"), [])
 }

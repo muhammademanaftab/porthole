@@ -21,15 +21,15 @@ final class InputInjector {
     func handle(_ m: Message, from who: String, guest companions: Set<UInt32>? = nil) {
         guard let id = m.win, let live = LiveWindow.lookup(id) else { return }
         let focus: () -> Void = { [weak self] in self?.focus(id: id, live: live) }
-        if companions != nil, m.t == .key || m.t == .text, !guestMayType(m, id: id, live: live, focus: focus) { return }
+        if companions != nil, m.t == .key || m.t == .text, !guestMayType(m, from: who, id: id, live: live, focus: focus) { return }
         let target: ((CGPoint) -> GuestPointer.Target)? = companions.map { companions in
             { Self.target(at: $0, window: id, owner: live.pid, companions: companions) }
         }
         switch m.t {
         case .mouse: mouse(m, from: who, window: id, bounds: live.bounds, focus: focus, target: target)
         case .scroll: scroll(m, bounds: live.bounds, target: target)
-        case .key: key(m, from: who, window: id, focus: focus)
-        case .text: text(m, focus: focus)
+        case .key: key(m, from: who, window: id, guest: companions != nil, focus: companions == nil ? focus : {})
+        case .text: text(m, focus: companions == nil ? focus : {})
         case .resize: break
         default: break
         }
@@ -61,27 +61,42 @@ final class InputInjector {
         pace.raised(from: start, to: ProcessInfo.processInfo.systemUptime)
     }
 
-    private func guestPoint(_ kind: Message.MouseKind, at p: CGPoint, last: CGPoint?, target: (CGPoint) -> GuestPointer.Target, focus: () -> Void) -> CGPoint? {
+    private func guestPoint(_ kind: Message.MouseKind, at p: CGPoint, button: HeldInput.Item, from who: String, window id: UInt32,
+                            target: (CGPoint) -> GuestPointer.Target, focus: () -> Void) -> CGPoint? {
         if kind == .down, target(p) != .companion { guestRaise(focus) { target(p) != .elsewhere } }
-        let landed = GuestPointer.point(kind, at: p, allowed: target(p) != .elsewhere, last: last)
+        let pressedElsewhere = (kind == .drag || kind == .up) && held.window(of: button, by: who) != id
+        let landed = GuestPointer.point(kind, at: p, allowed: !pressedElsewhere && target(p) != .elsewhere, last: held.point(of: button, by: who))
         if landed == nil { Log.debug("input: dropped a guest's \(kind.rawValue) because something else is there") }
         return landed
     }
 
-    private func guestMayType(_ m: Message, id: UInt32, live: LiveWindow, focus: () -> Void) -> Bool {
+    private func guestMayType(_ m: Message, from who: String, id: UInt32, live: LiveWindow, focus: () -> Void) -> Bool {
         if m.t == .key, let code = m.code {
-            if Modifiers.flagKeyCodes.contains(code) || m.down == false { return true }
+            if m.down == false { return held.isHeld(.key(code), by: who) }
+            if Modifiers.flagKeyCodes.contains(code) { return Self.hasKeyboard(id, owner: live.pid) }
             if GuestKeys.isSystemShortcut(code: code, mods: Modifiers(rawValue: m.mods ?? 0)) {
                 Log.info("input: dropped a system shortcut from a share-link guest (key \(code))", .trust)
                 return false
             }
         }
-        focus()
-        let ok = GuestKeys.mayType(frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                                   focusedWindow: AXWindows.focusedWindowID(pid: live.pid),
-                                   focusedElementPID: AXWindows.focusedElementPID(), window: id, owner: live.pid)
+        guestRaise(focus)
+        let ok = Self.hasKeyboard(id, owner: live.pid)
         if !ok { Log.debug("input: dropped a guest's typing because window \(id) doesn't have the keyboard") }
         return ok
+    }
+
+    private static func hasKeyboard(_ id: UInt32, owner: pid_t) -> Bool {
+        GuestKeys.mayType(frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+                          focusedWindow: AXWindows.focusedWindowID(pid: owner),
+                          focusedElementPID: AXWindows.focusedElementPID(), window: id, owner: owner)
+    }
+
+    func releaseKeysWithoutKeyboard(of isGuest: (String) -> Bool) {
+        for holder in held.keyHolders where isGuest(holder.who) {
+            if let live = LiveWindow.lookup(holder.window), Self.hasKeyboard(holder.window, owner: live.pid) { continue }
+            Log.debug("input: letting go of the keys guest \(holder.who) held; window \(holder.window) lost the keyboard")
+            releaseHeld(by: holder.who, window: holder.window)
+        }
     }
 
     private func focus(id: UInt32, live: LiveWindow) {
@@ -109,7 +124,7 @@ final class InputInjector {
         let btn = m.btn ?? 0
         let kind = m.kind ?? .move
         if let target {
-            guard let landed = guestPoint(kind, at: GuestPointer.inside(p, bounds), last: held.point(of: .button(btn), by: who), target: target, focus: focus) else { return }
+            guard let landed = guestPoint(kind, at: GuestPointer.inside(p, bounds), button: .button(btn), from: who, window: id, target: target, focus: focus) else { return }
             p = landed
         }
         if kind != .move, WholeMac.blocksInjectedClick(at: p, guarded: WholeMacPrompt.guarded + GuardedPanel.visibleFrames()) {
@@ -156,14 +171,16 @@ final class InputInjector {
         Modifiers(rawValue: mods ?? 0).cgEventFlags
     }
 
-    private func key(_ m: Message, from who: String, window id: UInt32, focus: () -> Void) {
+    private func key(_ m: Message, from who: String, window id: UInt32, guest: Bool = false, focus: () -> Void) {
         guard let code = m.code else { return }
         let down = m.down ?? true
-        if down { held.press(.key(code), by: who, window: id, mods: Modifiers(rawValue: m.mods ?? 0)) } else { held.release(.key(code), by: who) }
+        let asked = Modifiers(rawValue: m.mods ?? 0)
+        let modifierFlags = guest ? held.modifierFlags(code: code, down: down, asked: asked, by: who) : asked
+        if down { held.press(.key(code), by: who, window: id, mods: asked) } else { held.release(.key(code), by: who) }
         if Modifiers.flagKeyCodes.contains(code) {
             guard let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return }
             e.type = .flagsChanged
-            e.flags = flags(m.mods)
+            e.flags = modifierFlags.cgEventFlags
             e.post(tap: .cghidEventTap)
             return
         }
