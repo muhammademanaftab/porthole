@@ -102,6 +102,31 @@ test('local text equal to the waiting text means it was already taken here', () 
   assert.equal(c.paste('new', false).text, true);
 });
 
+test('text that differs only in its line endings is the same text', () => {
+  for (const [mac, here] of [['l1\nl2', 'l1\r\nl2'], ['l1\r\nl2', 'l1\nl2'], ['l1\rl2', 'l1\nl2']]) {
+    const waiting = createClipboard();
+    waiting.paste('old', false); waiting.sent('old');
+    waiting.macCopied(mac, true);
+    waiting.left();
+    assert.deepEqual(waiting.paste(here, false), { text: false, keys: true, unsure: false });
+    assert.equal(waiting.waiting(), null);
+
+    const taken = createClipboard();
+    taken.macCopied(mac, true);
+    taken.taken(mac);
+    assert.deepEqual(taken.paste(here, false), { text: false, keys: true, unsure: false });
+
+    const stale = createClipboard();
+    stale.taken(mac);
+    stale.macCopied('from the Mac', true);
+    assert.deepEqual(stale.paste(here, false), { text: false, keys: true, unsure: false });
+
+    const sent = createClipboard();
+    sent.sent(mac);
+    assert.deepEqual(sent.paste(here, false), { text: false, keys: true, unsure: false });
+  }
+});
+
 test('a copy shortcut sent to the Mac protects the copy before its text arrives, until the page is left', () => {
   const c = createClipboard();
   c.copying();

@@ -211,13 +211,15 @@
 
   const isCopyShortcut = (e, isMac) => (isMac ? e.metaKey : e.ctrlKey) && (e.code === 'KeyC' || e.code === 'KeyX');
 
+  const sameLines = (text) => text.replace(/\r\n?/g, '\n');
+
   function createClipboard() {
     let onMac = null, here = null, copied = null;
     return {
       waiting: () => copied && copied.text,
       copying() { copied = { text: copied && copied.text, stale: here, away: false }; },
-      macCopied(text, focused) { onMac = text; copied = { text, stale: here, away: !focused }; },
-      taken(text) { here = text; copied = null; },
+      macCopied(text, focused) { onMac = sameLines(text); copied = { text: onMac, stale: here, away: !focused }; },
+      taken(text) { here = sameLines(text); copied = null; },
       left() {
         here = null;
         if (copied && copied.text === null) copied = null;
@@ -226,7 +228,7 @@
       paste(text, guest) {
         const fits = clipFits(text);
         if (guest) return { text: fits, keys: fits, unsure: false };
-        here = text;
+        text = here = sameLines(text);
         if (copied && text === copied.text) copied = null;
         if (copied && (copied.stale === null || copied.stale === text)) {
           const unsure = copied.stale === null && copied.away;
@@ -236,7 +238,7 @@
         if (text === '' || text === onMac) return { text: false, keys: true, unsure: false };
         return { text: fits, keys: fits, unsure: false };
       },
-      sent(text) { onMac = text; copied = null; },
+      sent(text) { onMac = sameLines(text); copied = null; },
     };
   }
 
