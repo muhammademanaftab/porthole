@@ -82,7 +82,12 @@ final class LiveKitServer {
     private var stopping = false
     private var lastRestartDelay: UInt64?
 
-    func stop() { stopping = true; process?.terminate() }
+    func stop() {
+        stopping = true
+        process?.terminate()
+        usleep(100_000)
+        process?.terminate()
+    }
 
     nonisolated(unsafe) static var shared: LiveKitServer?
 
