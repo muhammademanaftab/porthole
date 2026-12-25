@@ -115,13 +115,14 @@ enum Procs {
 }
 
 func portListening(_ port: Int, host: String = "127.0.0.1", timeout: Int32 = 500) -> Bool {
+    guard let port = in_port_t(exactly: port) else { return false }
     let fd = socket(AF_INET, SOCK_STREAM, 0)
     guard fd >= 0 else { return false }
     defer { close(fd) }
     _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
     var addr = sockaddr_in()
     addr.sin_family = sa_family_t(AF_INET)
-    addr.sin_port = in_port_t(UInt16(port).bigEndian)
+    addr.sin_port = port.bigEndian
     inet_pton(AF_INET, host, &addr.sin_addr)
     let r = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
     if r == 0 { return true }

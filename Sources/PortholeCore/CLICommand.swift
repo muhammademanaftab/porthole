@@ -3,10 +3,12 @@ import Foundation
 public let portholeVersion = "0.1.1"
 public let portholeBuild = "2"
 
+public let longestDuration: TimeInterval = 36500 * 86400
+
 public func parseDuration(_ s: String) -> TimeInterval? {
     let t = s.trimmingCharacters(in: .whitespaces).lowercased()
     guard !t.isEmpty else { return nil }
-    if let plain = Double(t) { return plain >= 0 && plain.isFinite ? plain : nil }
+    if let plain = Double(t) { return plain >= 0 && plain.isFinite ? min(plain, longestDuration) : nil }
     var total = 0.0
     var number = ""
     var sawUnit = false
@@ -27,7 +29,7 @@ public func parseDuration(_ s: String) -> TimeInterval? {
         sawUnit = true
     }
     guard number.isEmpty, sawUnit else { return nil }
-    return total
+    return min(total, longestDuration)
 }
 
 public func formatDuration(_ seconds: TimeInterval) -> String {
@@ -299,7 +301,7 @@ func parseTrail(_ args: [String]) -> CLICommand {
             o.window = d
         default:
             guard !gotMinutes, let m = Double(a), m > 0, m.isFinite else { return .help(error: "trail: \"\(a)\" isn't a number of minutes") }
-            o.window = m * 60
+            o.window = min(m * 60, longestDuration)
             gotMinutes = true
         }
         i += 1

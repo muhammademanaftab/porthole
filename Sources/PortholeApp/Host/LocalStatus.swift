@@ -45,7 +45,7 @@ enum LocalStatus {
 
     static func snapshot(_ app: HostApp, watched: Bool) -> [String: Any] {
         let stage = app.host.stage
-        var stageInfo: [String: Any] = ["ready": stage.isReady, "parked": stage.parkedCount, "idleLimit": Int(stage.idleLimit)]
+        var stageInfo: [String: Any] = ["ready": stage.isReady, "parked": stage.parkedCount, "idleLimit": Int(min(stage.idleLimit, longestDuration))]
         if let id = stage.displayID { stageInfo["display"] = Int(id) }
         if let b = stage.bounds { stageInfo["bounds"] = [b.origin.x, b.origin.y, b.width, b.height] }
         if let since = stage.idleSince { stageInfo["idleSince"] = LogTime.format(since) }
