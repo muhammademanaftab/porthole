@@ -1,5 +1,6 @@
 import AppKit
 import LiveKit
+import Network
 import PortholeCore
 
 @MainActor
@@ -28,6 +29,8 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
     let discovery = HostDiscovery()
     var openObserver: NSObjectProtocol?
     var pendingRecent: RecentPortal?
+    let networkWatch = NWPathMonitor()
+    var retryNudge = RetryNudge()
     weak var unlockFrom: NSWindow?
     var unlockStartedAt: Date?
     var mayHost = true
@@ -47,6 +50,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         }
         let sharing = startRoles()
         listenForOpenRequests()
+        watchNetwork()
         RouteFinder.startBrowsingUnlessTailscaleOnly()
         let args = viewerArguments(Array(CommandLine.arguments.dropFirst()))
         if let host = args.host, let pw = args.password {
@@ -63,6 +67,23 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         } else {
             showConnect(address: host, ask: args.host.map { askText(nil, $0) })
         }
+    }
+
+    func watchNetwork() {
+        networkWatch.pathUpdateHandler = { [weak self] path in
+            let name = path.status == .satisfied ? path.availableInterfaces.map(\.name).joined(separator: " ") : nil
+            MainActor.assumeIsolated {
+                guard let self, self.retryNudge.network(name, now: Date()) else { return }
+                self.connection?.retryUnlessRefused()
+            }
+        }
+        networkWatch.start(queue: .main)
+        presenceObservers.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.retryNudge.woke(now: Date()) else { return }
+                self.connection?.retryUnlessRefused()
+            }
+        })
     }
 
     func setUpMainMenu() {
@@ -135,7 +156,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         updatePresence(adding: picker)
         picker.makeKeyAndOrderFront(nil)
         NSApp.activate()
-        connection?.requestList()
+        connection?.refresh()
     }
     @objc func toggleMute(_ item: NSMenuItem) {
         var s = ViewerPrefs.current
@@ -222,7 +243,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
             connectWindow?.close()
             discovery.stop()
             picker?.makeKeyAndOrderFront(nil)
-            c.requestList()
+            c.refresh()
             return
         }
         guard let (cred, id) = PasswordStore.credential(for: p.host) else {
@@ -310,7 +331,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         connection = c
         routeChanged(nil)
         c.muted = muted
-        let picker = PickerWindow(hostName: name ?? host) { [weak self] info in self?.open(info) } refresh: { [weak c] in if c?.gaveUp == true { c?.retry() } else { c?.requestList() } }
+        let picker = PickerWindow(hostName: name ?? host) { [weak self] info in self?.open(info) } refresh: { [weak c] in c?.refresh() }
         picker.hostAddress = host
         picker.recents = { RecentPortals.load(in: portholeSupportDirectory()) }
         self.picker = picker
@@ -323,7 +344,6 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         }
         c.onError = { [weak self, weak picker] msg in
             picker?.showError(msg)
-            picker?.orderFront(nil)
             if msg == LockNotice.control { self?.portals.values.forEach { $0.hostLocked() } }
         }
         c.onUnlock = { [weak self, weak c] m in
@@ -357,8 +377,21 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         c.streamSettings = { ViewerSettings(lookup: { UserDefaults.standard.object(forKey: $0) }) }
         picker.onThumbsWanted = { [weak c] in c?.requestThumbnails() }
         picker.onIconWanted = { [weak c] id in c?.requestIcon(id) }
+        var remembered = false
+        let connected = { [weak self] in
+            self?.pairAgain.remove(host)
+            guard !remembered else { return }
+            remembered = true
+            UserDefaults.standard.set(host, forKey: "host")
+            if case .password(let password) = credential, !PasswordStore.save(password, for: host) {
+                VLog.warn("the Keychain refused the password for \(host); it will be asked for again next time")
+            }
+            PasswordStore.knownHosts = rememberHost(PasswordStore.knownHosts, KnownHost(name: name ?? host, address: host))
+        }
+        c.onNeedsPairing = { [weak self] in self?.pairAgain.insert(host) }
         c.onReconnected = { [weak self, weak c, weak picker] in
             guard let self, let c, self.connection === c else { return }
+            connected()
             picker?.showError("Reconnected.")
             c.requestList()
             self.closeCompanions { _ in true }
@@ -371,17 +404,12 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         Task {
             do {
                 try await c.connect()
-                pairAgain.remove(host)
-                UserDefaults.standard.set(host, forKey: "host")
-                if case .password(let password) = credential, !PasswordStore.save(password, for: host) {
-                    VLog.warn("the Keychain refused the password for \(host); it will be asked for again next time")
-                }
-                PasswordStore.knownHosts = rememberHost(PasswordStore.knownHosts, KnownHost(name: name ?? host, address: host))
-                for _ in 0..<50 where c.hostParticipant == nil { try? await Task.sleep(nanoseconds: 100_000_000) }
+                connected()
                 c.requestList()
             } catch {
-                guard let failure = error as? ConnectFailure, self.connection === c else { return }
-                picker.showError(failure.localizedDescription)
+                guard self.connection === c, !(error is CancellationError) else { return }
+                picker.showError(error.localizedDescription)
+                guard let failure = error as? ConnectFailure else { return }
                 if failure.needsPairing {
                     pairAgain.insert(host)
                     showConnect(address: host)
@@ -410,7 +438,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         case .refreshList:
             VLog.info("cli open handed over: window \(request.windowID) on \(request.address)")
             autoOpenMatch = request.match
-            connection?.requestList()
+            connection?.refresh()
             reply = OpenReply(token: request.token, ok: true, message: "the running Porthole is opening it")
         case .connect:
             guard let (cred, id) = saved else { return }

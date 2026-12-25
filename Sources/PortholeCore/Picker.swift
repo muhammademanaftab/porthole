@@ -6,6 +6,11 @@ public enum LockNotice {
     public static let control = "This Mac's screen is locked, so typing and clicks go to the lock screen. Unlock it to control windows."
 }
 
+public enum ListNotice {
+    public static let hostAbsent = "Connected, but the host is not in the room. Is Porthole sharing on that Mac?"
+    public static let noAnswer = "Connected, but the host didn't send its windows. It may be busy. Click Refresh to ask again."
+}
+
 public extension WindowInfo {
     var sizeLabel: String { windowSizeLabel(w, h) }
 

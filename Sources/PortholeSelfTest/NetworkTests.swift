@@ -56,6 +56,21 @@ func networkTests() {
     check("retry: list is asked 10 times, 1 s apart", RetryPolicy.list.times == 10 && RetryPolicy.list.every == 1.0)
     check("retry: open is asked 5 times, 2 s apart", RetryPolicy.open.times == 5 && RetryPolicy.open.every == 2.0)
 
+
+    let t0 = Date(timeIntervalSince1970: 1000)
+    var nudge = RetryNudge()
+    check("retry nudge: the network seen at the start is not news", !nudge.network("en0", now: t0))
+    check("retry nudge: the same network again is not news", !nudge.network("en0", now: t0.addingTimeInterval(10)))
+    check("retry nudge: losing the network is no reason to try", !nudge.network(nil, now: t0.addingTimeInterval(20)))
+    check("retry nudge: the network coming back is", nudge.network("en0", now: t0.addingTimeInterval(30)))
+    check("retry nudge: another network is, too", nudge.network("en0 utun4", now: t0.addingTimeInterval(40)))
+    check("retry nudge: waking up right after that is not a second reason", !nudge.woke(now: t0.addingTimeInterval(44)))
+    check("retry nudge: waking up later is", nudge.woke(now: t0.addingTimeInterval(45)))
+    check("retry nudge: a flapping network can't cause a storm", (1...40).filter { i in
+        let now = t0.addingTimeInterval(100 + Double(i) / 4)
+        return nudge.network(i.isMultiple(of: 2) ? "en0" : nil, now: now)
+    }.count == 2)
+
     let yaml = [
         "port: 7880",
         "bind_addresses:",

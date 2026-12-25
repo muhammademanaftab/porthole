@@ -3,6 +3,9 @@ import Foundation
 import PortholeCore
 
 func pickerTests() {
+    check("list notice: a missing host is named as such, like on the web page",
+          ListNotice.hostAbsent == "Connected, but the host is not in the room. Is Porthole sharing on that Mac?")
+    check("list notice: a silent host has its own message", ListNotice.noAnswer != ListNotice.hostAbsent && ListNotice.noAnswer.contains("Refresh"))
     let notes = WindowInfo(id: 1, app: "TextEdit", title: "Shopping List", bundle: nil, w: 640.4, h: 479.6)
     let cafe = WindowInfo(id: 2, app: "Safari", title: "Café menu", bundle: nil, w: 1280, h: 800)
     let finder = WindowInfo(id: 3, app: "Finder", title: "", bundle: nil, w: 900, h: 600)

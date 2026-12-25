@@ -84,6 +84,27 @@ public enum RetryPolicy {
     public static let open = (times: 5, every: 2.0)
 }
 
+public struct RetryNudge: Sendable {
+    public static let gap: TimeInterval = 5
+    private var last: Date?
+    private var current: String?
+    private var started = false
+
+    public init() {}
+
+    public mutating func woke(now: Date) -> Bool {
+        if let last, now.timeIntervalSince(last) < Self.gap { return false }
+        last = now
+        return true
+    }
+
+    public mutating func network(_ name: String?, now: Date) -> Bool {
+        defer { current = name; started = true }
+        guard started, name != nil, name != current else { return false }
+        return woke(now: now)
+    }
+}
+
 public enum DisconnectKind: Equatable, Sendable { case byViewer, removed, replaced, roomGone, lost }
 
 public let reconnectDelays: [TimeInterval] = [1, 2, 4, 8, 15, 30, 30, 30]

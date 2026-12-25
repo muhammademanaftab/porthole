@@ -43,6 +43,10 @@ final class Connection: NSObject, RoomDelegate {
     private var handlersReady = false
     private var attempt = 0
     private var connectedAt: Date?
+    private var wasConnected = false
+    private var refused = false
+    private var pause: Task<Void, Never>?
+    var onNeedsPairing: (() -> Void)?
 
     init(hostAddress: String, credential: ViewerCredential, hostID: String? = nil, name: String? = nil) {
         self.hostAddress = hostAddress
@@ -60,7 +64,19 @@ final class Connection: NSObject, RoomDelegate {
         room.remoteParticipants[Participant.Identity(from: "host")]
     }
 
+    private var isLive: Bool {
+        room.connectionState == .connected && !reconnecting && !sdkReconnecting && !unproven && !closing
+    }
+
     func connect() async throws {
+        do { try await establish() } catch {
+            gaveUp = true
+            refused = (error as? ConnectFailure)?.isFinal == true
+            throw error
+        }
+    }
+
+    private func establish() async throws {
         establishing = true
         defer { establishing = false }
         do {
@@ -116,6 +132,7 @@ final class Connection: NSObject, RoomDelegate {
         }
         if closing { await room.disconnect(); throw CancellationError() }
         connectedAt = Date()
+        wasConnected = true
         sdkReconnecting = false
         activeAddress = target.address
         VLog.info("route: signaling via \(target.address) (\(signalingRoute(address: target.address)?.kind.label ?? "unknown"))")
@@ -178,13 +195,19 @@ final class Connection: NSObject, RoomDelegate {
             guard identity.stringValue == "host", let win = AppIcon.window(from: reader.info.attributes) else { return }
             let png = try await reader.readAll()
             guard AppIcon.isAcceptable(png) else { return }
-            Task { @MainActor [weak self] in self?.onIcon?(win, png) }
+            Task { @MainActor [weak self] in
+                guard let self, !self.unproven else { return }
+                self.onIcon?(win, png)
+            }
         }
         try await room.registerByteStreamHandler(for: thumbTopic) { [weak self] reader, identity in
             guard identity.stringValue == "host", let win = AppIcon.window(from: reader.info.attributes) else { return }
             let jpeg = try await reader.readAll()
             guard WindowThumbnail.isAcceptable(jpeg) else { return }
-            Task { @MainActor [weak self] in self?.onThumb?(win, jpeg) }
+            Task { @MainActor [weak self] in
+                guard let self, !self.unproven else { return }
+                self.onThumb?(win, jpeg)
+            }
         }
         handlersReady = true
     }
@@ -203,15 +226,29 @@ final class Connection: NSObject, RoomDelegate {
     private(set) var gaveUp = false
 
     func retry() {
-        guard !closing, !reconnecting, gaveUp else { return }
-        attempt = 0
-        Task { await reconnect() }
+        guard !closing else { return }
+        if let pause {
+            attempt = 0
+            pause.cancel()
+        } else if gaveUp {
+            attempt = 0
+            Task { await reconnect() }
+        }
+    }
+
+    func retryUnlessRefused() {
+        if !refused { retry() }
+    }
+
+    func refresh() {
+        if isLive { requestList() } else { retry() }
     }
 
     private func reconnect(dropFirst: Bool = false) async {
         guard !reconnecting else { return }
         reconnecting = true
         gaveUp = false
+        refused = false
         defer { reconnecting = false }
         if dropFirst {
             await room.disconnect()
@@ -220,40 +257,55 @@ final class Connection: NSObject, RoomDelegate {
         }
         forgetRoute()
         onLink?(.reconnecting)
-        VLog.info("lost the connection to \(hostAddress); reconnecting")
-        onError?("Lost the connection to the host. Reconnecting…")
+        if wasConnected {
+            VLog.info("lost the connection to \(hostAddress); reconnecting")
+            onError?("Lost the connection to \(label). Reconnecting…")
+        }
         attempt = nextReconnectAttempt(previous: attempt, upFor: connectedAt.map { Date().timeIntervalSince($0) })
         connectedAt = nil
+        var why = "Disconnected from \(label)."
         while !closing, let delay = reconnectDelay(after: .lost, attempt: attempt) {
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            let pause = Task<Void, Never> { try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            self.pause = pause
+            await pause.value
+            self.pause = nil
             guard !closing else { return }
             do {
-                try await connect()
+                try await establish()
                 if closing { await room.disconnect(); return }
-                let queued = pending
-                pending = [:]
-                openedReplies = [:]
-                listening = SharedUse()
+                reconnecting = false
                 VLog.info("reconnected to \(hostAddress)")
-                onReconnected?()
-                for (id, then) in queued where pending[id] == nil { open(id, then: then) }
+                reopenWindows()
                 return
-            } catch let err as ConnectFailure where err.isFinal {
+            } catch let err as ConnectFailure where err.isFinal || err.needsPairing {
                 gaveUp = true
+                refused = err.isFinal
+                if err.needsPairing { onNeedsPairing?() }
                 onLink?(.disconnected(err.localizedDescription))
                 onError?(err.localizedDescription)
                 return
             } catch {
                 if closing { return }
+                why = error.localizedDescription
+                onError?("\(why) Trying again…")
                 attempt = nextReconnectAttempt(previous: attempt, upFor: nil)
             }
         }
         guard !closing else { return }
-        let text = "Disconnected from host. Click Try Again, or Refresh in the window list."
+        let text = "\(why) Click Try Again, or Refresh in the window list."
         gaveUp = true
         VLog.warn("gave up reconnecting to \(hostAddress)")
         onLink?(.disconnected(text))
         onError?(text)
+    }
+
+    private func reopenWindows() {
+        let queued = pending
+        pending = [:]
+        openedReplies = [:]
+        listening = SharedUse()
+        onReconnected?()
+        for (id, then) in queued where pending[id] == nil { open(id, then: then) }
     }
 
     private lazy var outbox: AsyncStream<(Data, Bool)>.Continuation = {
@@ -289,19 +341,29 @@ final class Connection: NSObject, RoomDelegate {
     func disconnect() async {
         closing = true
         routeTask?.cancel()
+        pause?.cancel()
         outbox.finish()
         await room.disconnect()
     }
 
     private var listAnswered = false
+    private var listRequest = 0
+    private var hostReportedError = false
 
     func requestList() {
         listAnswered = false
+        hostReportedError = false
+        listRequest += 1
+        let request = listRequest
+        var waiting: Bool { request == listRequest && !listAnswered && isLive }
         Task {
-            for _ in 0..<RetryPolicy.list.times where !listAnswered {
+            for _ in 0..<50 where hostParticipant == nil && waiting { try? await Task.sleep(nanoseconds: 100_000_000) }
+            for _ in 0..<RetryPolicy.list.times where hostParticipant != nil && waiting {
                 send(Message(.list))
                 try? await Task.sleep(nanoseconds: UInt64(RetryPolicy.list.every * 1_000_000_000))
             }
+            guard waiting else { return }
+            if hostParticipant == nil { onError?(ListNotice.hostAbsent) } else if !hostReportedError { onError?(ListNotice.noAnswer) }
         }
     }
 
@@ -402,6 +464,7 @@ final class Connection: NSObject, RoomDelegate {
                 if m.on == true { self.hostLocked = false }
                 self.onUnlock?(m)
             case .error:
+                self.hostReportedError = true
                 if UnlockPrompt.isLockNotice(m.msg) { self.hostLocked = true }
                 if let id = m.win, self.isCompanion(id) {
                     self.pending[id] = nil
@@ -416,6 +479,11 @@ final class Connection: NSObject, RoomDelegate {
             default: break
             }
         }
+    }
+
+    nonisolated func room(_ room: Room, participantDidConnect participant: RemoteParticipant) {
+        guard participant.identity?.stringValue == "host" else { return }
+        Task { @MainActor in if self.isLive, !self.listAnswered { self.requestList() } }
     }
 
     nonisolated func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) {
@@ -441,10 +509,11 @@ final class Connection: NSObject, RoomDelegate {
         let kind = Self.kind(of: error)
         let text = "Disconnected from host\(error.map { ": \($0.localizedDescription)" } ?? ".")"
         Task { @MainActor in
-            guard !self.closing, !self.reconnecting else { return }
+            guard !self.closing, !self.reconnecting, !self.establishing, room.connectionState == .disconnected else { return }
             VLog.info("disconnected from \(self.hostAddress): \(kind)")
             if reconnectDelay(after: kind, attempt: 1) != nil { await self.reconnect(); return }
             self.gaveUp = true
+            self.refused = true
             self.onLink?(.disconnected(text))
             self.onError?(text)
         }
@@ -466,7 +535,8 @@ final class Connection: NSObject, RoomDelegate {
     nonisolated func room(_ room: Room, didCompleteReconnectWithMode reconnectMode: ReconnectMode) {
         Task { @MainActor in
             self.sdkReconnecting = false
-            if !self.closing { self.onLink?(.connected) }
+            guard !self.closing, !self.isPaired else { return }
+            if reconnectMode == .full { self.reopenWindows() } else { self.onLink?(.connected) }
         }
     }
 }
