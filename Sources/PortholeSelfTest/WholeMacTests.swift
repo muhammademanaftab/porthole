@@ -11,7 +11,7 @@ func wholeMacTests() {
 
     let device = "0123456789abcdef"
     let paired = pairedIdentity(name: "Laptop", suffix: "abc", device: device)
-    let password = WebRoutes.viewerIdentity(name: "Browser", suffix: "x1y")
+    let password = WebRoutes.viewerIdentity(name: "Browser", suffix: "abc")
     expect("whole mac: a paired identity is a paired viewer", WholeMac.viewer(paired), .paired(device: device))
     expect("whole mac: a password identity is a password viewer", WholeMac.viewer(password), .password(identity: password))
     expect("whole mac: the host and other identities are not viewers", WholeMac.viewer("host"), .other)

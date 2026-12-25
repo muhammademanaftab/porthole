@@ -213,14 +213,55 @@ public func pairedIdentity(name: String?, suffix: String, device: String) -> Str
     "\(WebRoutes.viewerIdentity(name: name, suffix: suffix)).\(device)"
 }
 
+public enum ViewerIdentity: Equatable, Sendable {
+    case guest
+    case password(name: String)
+    case device(id: String, name: String)
+
+    static let prefix = "view-"
+
+    public init?(_ identity: String) {
+        let bytes = Array(identity.utf8)
+        if bytes.starts(with: GuestIdentity.prefix.utf8) {
+            let parts = bytes.dropFirst(GuestIdentity.prefix.utf8.count).split(separator: UInt8(ascii: "-"), omittingEmptySubsequences: false)
+            guard parts.count == 2, ShareLinks.isValidID(String(decoding: parts[0], as: UTF8.self)), !parts[1].isEmpty,
+                  parts[1].allSatisfy({ (48...57).contains($0) || (97...122).contains($0) }) else { return nil }
+            self = .guest
+            return
+        }
+        guard bytes.starts(with: Self.prefix.utf8) else { return nil }
+        let parts = bytes.dropFirst(Self.prefix.utf8.count).split(separator: UInt8(ascii: "."), omittingEmptySubsequences: false)
+        guard parts.count <= 2, let dash = parts[0].lastIndex(of: UInt8(ascii: "-")) else { return nil }
+        let name = String(decoding: parts[0][..<dash], as: UTF8.self)
+        let suffix = parts[0][(dash + 1)...]
+        guard name.utf8.elementsEqual(Self.cleanName(name).utf8), !suffix.isEmpty,
+              suffix.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+        guard parts.count == 2 else { self = .password(name: name); return }
+        let id = String(decoding: parts[1], as: UTF8.self)
+        guard DeviceIdentity.isValidID(id) else { return nil }
+        self = .device(id: id, name: name)
+    }
+
+    static func cleanName(_ name: String?) -> String {
+        let kept = (name ?? "").unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) || $0 == "-" }
+        var clean = String(String(String.UnicodeScalarView(kept)).prefix(24))
+        while "-\(clean)".count == clean.count { clean.unicodeScalars.removeFirst() }
+        while "\(clean)-".count == clean.count { clean.unicodeScalars.removeLast() }
+        return clean.isEmpty ? "viewer" : clean
+    }
+}
+
 public func deviceID(fromIdentity identity: String) -> String? {
-    guard identity.hasPrefix("view-"), let dot = identity.lastIndex(of: ".") else { return nil }
-    let id = String(identity[identity.index(after: dot)...])
-    return DeviceIdentity.isValidID(id) ? id : nil
+    guard case .device(let id, _) = ViewerIdentity(identity) else { return nil }
+    return id
 }
 
 public func acceptsIdentity(_ identity: String, isPaired: (String) -> Bool) -> Bool {
-    deviceID(fromIdentity: identity).map(isPaired) ?? true
+    switch ViewerIdentity(identity) {
+    case .guest, .password: return true
+    case .device(let id, _): return isPaired(id)
+    case nil: return false
+    }
 }
 
 public func revokedIdentities(_ identities: [String], isPaired: (String) -> Bool) -> [String] {

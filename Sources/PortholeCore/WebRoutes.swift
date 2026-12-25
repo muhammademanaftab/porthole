@@ -334,8 +334,7 @@ public struct WebRoutes {
     }
 
     public static func viewerIdentity(name: String?, suffix: String) -> String {
-        let clean = (name ?? "").filter { $0.isLetter || $0.isNumber || $0 == "-" }
-        return "view-\(clean.isEmpty ? "viewer" : String(clean.prefix(24)))-\(suffix)"
+        "\(ViewerIdentity.prefix)\(ViewerIdentity.cleanName(name))-\(suffix)"
     }
 
     public static func contentType(for name: String) -> String {

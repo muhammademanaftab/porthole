@@ -59,17 +59,18 @@ public enum WholeMac {
     }
 
     public static func viewer(_ identity: String) -> WholeMacViewer {
-        if let device = deviceID(fromIdentity: identity) { return .paired(device: device) }
-        if identity.hasPrefix("view-"), !identity.contains(".") { return .password(identity: identity) }
-        return .other
+        switch ViewerIdentity(identity) {
+        case .device(let id, _): return .paired(device: id)
+        case .password: return .password(identity: identity)
+        case .guest, nil: return .other
+        }
     }
 
     public static func viewerName(_ identity: String) -> String {
-        guard identity.hasPrefix("view-") else { return identity }
-        var rest = identity.dropFirst(5)
-        if let dot = rest.lastIndex(of: ".") { rest = rest[..<dot] }
-        if let dash = rest.lastIndex(of: "-") { rest = rest[..<dash] }
-        return rest.isEmpty ? "a viewer" : String(rest)
+        switch ViewerIdentity(identity) {
+        case .device(_, let name), .password(let name): return name
+        case .guest, nil: return "a viewer"
+        }
     }
 
     public static func offered(mode: WholeMacMode, viewer: WholeMacViewer) -> Bool {
