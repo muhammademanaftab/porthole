@@ -558,7 +558,7 @@ function watchRoute(track) {
 }
 $('video').addEventListener('loadeddata', () => {
   firstFrame = true;
-  if (phase === 'opening' || phase === 'reconnecting') overlay(null);
+  if (phase === 'opening' || phase === 'reconnecting' || (phase === 'failed' && opened)) overlay(null);
   toast(PC.guestNotice(guest, controlling), !!guest && !controlling);
 });
 
