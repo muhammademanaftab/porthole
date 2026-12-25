@@ -131,13 +131,17 @@ public struct CompanionTracker: Sendable {
     public static let retiredLimit = 64
 
     public private(set) var records: [UInt32: Record] = [:]
-    public private(set) var attached: Set<UInt32> = []
+    private var attached: [UInt32: UInt32] = [:]
     public private(set) var retired: [UInt32] = []
     private var misses: [UInt32: Int] = [:]
 
     public init() {}
 
     public func parent(of child: UInt32) -> UInt32? { records[child]?.parent }
+
+    public func family(of parent: UInt32) -> Set<UInt32> {
+        Set(records.filter { $0.value.parent == parent }.keys).union(attached.filter { $0.value == parent }.keys)
+    }
 
     public func mayOpen(_ child: UInt32, by who: String, parentViewers: Set<String>) -> Bool {
         records[child]?.told.contains(who) == true && parentViewers.contains(who)
@@ -176,19 +180,21 @@ public struct CompanionTracker: Sendable {
         for (id, r) in records {
             if parents[r.parent]?.window != nil, let w = byID[id] { claimed[id] = (w, r.parent) }
         }
+        let excluded = parentIDs.union(attached.keys).union(claimed.keys)
+        var found: [UInt32: [WindowSnapshot]] = [:]
         for pid in parents.keys.sorted() {
             guard let p = parents[pid], let pw = p.window else { continue }
-            let excluded = parentIDs.union(attached).union(claimed.keys)
-            var found = CompanionRules.candidates(of: pw, among: windows, baseline: p.baseline, excluded: excluded, appActive: p.appActive, isDialog: isDialog)
-            let unknown = found.map(\.id).filter { records[$0] == nil }
+            let candidates = CompanionRules.candidates(of: pw, among: windows, baseline: p.baseline, excluded: excluded, appActive: p.appActive, isDialog: isDialog)
+            found[pid] = candidates
+            let unknown = candidates.map(\.id).filter { records[$0] == nil }
             if !unknown.isEmpty {
-                let stuck = attachedTo(pid, unknown)
-                attached.formUnion(stuck)
-                found.removeAll { stuck.contains($0.id) }
+                for id in attachedTo(pid, unknown) { attached[id] = pid }
             }
-            for c in found { claimed[c.id] = (c, pid) }
         }
-        attached.formIntersection(Set(byID.keys))
+        for pid in found.keys.sorted() {
+            for c in found[pid] ?? [] where attached[c.id] == nil && claimed[c.id] == nil { claimed[c.id] = (c, pid) }
+        }
+        attached = attached.filter { byID[$0.key] != nil }
         for id in records.keys.sorted() where claimed[id] == nil {
             let parentLeft = parents[records[id]?.parent ?? 0] == nil
             misses[id, default: 0] += 1

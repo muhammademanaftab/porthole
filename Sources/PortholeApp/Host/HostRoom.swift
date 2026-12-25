@@ -24,6 +24,7 @@ final class HostRoom: NSObject, RoomDelegate {
     private var thumbTaskIDs: [String: UUID] = [:]
     var shared: [UInt32: WindowInfo] = [:]
     private var tracker = CompanionTracker()
+    private var guestTracker = CompanionTracker()
     private var baselines: [UInt32: Set<UInt32>] = [:]
     private var companionTimer: Timer?
     private var resizes = LatestWins<UInt32, ResizeJob>()
@@ -138,6 +139,7 @@ final class HostRoom: NSObject, RoomDelegate {
         }
         viewerPrefs.removeAll()
         _ = tracker.removeAll()
+        _ = guestTracker.removeAll()
         baselines.removeAll()
         stage.unparkAll()
         stage.becameEmpty()
@@ -278,7 +280,7 @@ final class HostRoom: NSObject, RoomDelegate {
             }
             guard let id = m.win, registry.acceptsInput(id, from: who) else { return }
             if WholeMac.isScreen(id) { screenInput(m, id, from: who); return }
-            input.handle(m, from: who, confined: GuestIdentity.isGuest(who))
+            input.handle(m, from: who, guest: guest.map { _ in tracker.family(of: id).union(guestTracker.family(of: id)) })
             sessions[id]?.noteInput()
             await warnIfLocked(who)
             if m.t == .resize {
@@ -366,7 +368,10 @@ final class HostRoom: NSObject, RoomDelegate {
                 }
                 session.onClosed = { [weak self] in Task { await self?.windowClosed(id) } }
                 sessions[id] = session
-                if !companion { baselines[id] = Self.onScreenWindowIDs() }
+                if !companion {
+                    let attached = session.pid.map { AXWindows.attachedWindowIDs(parent: id, pid: $0) } ?? []
+                    baselines[id] = Self.onScreenWindowIDs().subtracting(attached)
+                }
                 if !companion { shared[id] = WindowInfo(id: id, app: found.owningApplication?.applicationName ?? "", title: found.title ?? "",
                                         bundle: found.owningApplication?.bundleIdentifier, w: found.frame.width, h: found.frame.height) }
                 applyPrefs()
@@ -456,8 +461,11 @@ final class HostRoom: NSObject, RoomDelegate {
 
     private func pollCompanions() {
         let parents = parentIDs.filter { registry.live.contains($0) }
-        let actions: [CompanionTracker.Action]
-        if companionsEnabled(), !parents.isEmpty {
+        let enabled = companionsEnabled()
+        let forGuests = !enabled && registry.activeViewers.contains(where: GuestIdentity.isGuest)
+        var actions = enabled && !parents.isEmpty ? [] : tracker.removeAll()
+        if !forGuests || parents.isEmpty { _ = guestTracker.removeAll() }
+        if !parents.isEmpty, enabled || forGuests {
             var bundles: [Int32: String?] = [:]
             let windows = Self.onScreenWindows().map { w -> WindowSnapshot in
                 var w = w
@@ -472,13 +480,13 @@ final class HostRoom: NSObject, RoomDelegate {
                 input[p] = CompanionTracker.Parent(window: byID[p], baseline: baselines[p] ?? [], viewers: registry.viewers[p] ?? [],
                                                    appActive: byID[p].map { $0.pid == front } ?? false)
             }
-            actions = tracker.update(parents: input, windows: windows, isDialog: { AXWindows.isDialog(id: $0.id, pid: $0.pid) }) { parent, ids in
+            let isDialog: (WindowSnapshot) -> Bool = { AXWindows.isDialog(id: $0.id, pid: $0.pid) }
+            let attachedTo: (UInt32, [UInt32]) -> Set<UInt32> = { parent, ids in
                 guard let pid = byID[parent]?.pid else { return [] }
                 return AXWindows.attachedWindowIDs(parent: parent, pid: pid).intersection(ids)
             }
-        } else {
-            guard !tracker.records.isEmpty else { return }
-            actions = tracker.removeAll()
+            if enabled { actions = tracker.update(parents: input, windows: windows, isDialog: isDialog, attachedTo: attachedTo) }
+            else { _ = guestTracker.update(parents: input, windows: windows, isDialog: isDialog, attachedTo: attachedTo) }
         }
         guard !actions.isEmpty else { return }
         Task { await self.apply(actions) }

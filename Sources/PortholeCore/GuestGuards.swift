@@ -77,6 +77,46 @@ public struct AskThrottle: Equatable, Sendable {
     }
 }
 
+public enum GuestPointer {
+    public enum Target: Equatable, Sendable { case window, companion, elsewhere }
+
+    public static let menuLayer = Int(CGWindowLevelForKey(.popUpMenuWindow))
+
+    public static func target(at p: CGPoint, hit: UInt32, window: UInt32, owner: Int32, windows: [WindowSnapshot],
+                              companions: Set<UInt32>) -> Target {
+        guard let top = windows.first(where: { $0.id == hit }), top.bounds.contains(p) else { return .elsewhere }
+        if top.id == window { return .window }
+        if companions.contains(top.id) || (top.pid == owner && top.layer == menuLayer) { return .companion }
+        return .elsewhere
+    }
+
+    public static func inside(_ p: CGPoint, _ bounds: CGRect) -> CGPoint {
+        CGPoint(x: min(p.x, max(bounds.minX, bounds.maxX - 1)), y: min(p.y, max(bounds.minY, bounds.maxY - 1)))
+    }
+
+    public static func point(_ kind: Message.MouseKind, at p: CGPoint, allowed: Bool, last: CGPoint?) -> CGPoint? {
+        switch kind {
+        case .down, .move: return allowed ? p : nil
+        case .drag: return allowed && last != nil ? p : nil
+        case .up: return allowed && last != nil ? p : last
+        }
+    }
+}
+
+public struct GuestPace: Equatable, Sendable {
+    public static let longestWait: Double = 0.15
+    public static let restFactor: Double = 10
+    private var restsUntil: Double = 0
+
+    public init() {}
+
+    public func mayRaise(now: Double) -> Bool { now >= restsUntil }
+
+    public mutating func raised(from start: Double, to end: Double) {
+        restsUntil = end + (end - start) * Self.restFactor
+    }
+}
+
 public extension PortholeEventTag {
     static func isInjected(_ userData: Int64) -> Bool { userData == value }
 

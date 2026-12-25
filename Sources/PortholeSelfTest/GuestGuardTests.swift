@@ -9,6 +9,8 @@ func guestGuardTests() {
     roomGateTests()
     askThrottleTests()
     injectedClickTests()
+    guestPointerTests()
+    guestPaceTests()
 }
 
 private func injectedTextTests() {
@@ -131,4 +133,64 @@ private func injectedClickTests() {
     check("guest typing: Spotlight or another panel holds the text focus", !GuestKeys.mayType(frontmostPID: 7, focusedWindow: 40, focusedElementPID: 300, window: 40, owner: 7))
     check("guest typing: an app without a readable focused element still types", GuestKeys.mayType(frontmostPID: 7, focusedWindow: 40, focusedElementPID: nil, window: 40, owner: 7))
     check("guest typing: an unreadable focused window is refused", !GuestKeys.mayType(frontmostPID: 7, focusedWindow: nil, focusedElementPID: 7, window: 40, owner: 7))
+}
+
+private func guestPointerTests() {
+    let p = CGPoint(x: 500, y: 300)
+    let shared = WindowSnapshot(id: 10, pid: 100, owner: "Scratch", layer: 0, bounds: CGRect(x: 200, y: 100, width: 800, height: 600))
+    func over(_ id: UInt32, pid: Int32, owner: String, layer: Int = 0, bounds: CGRect = CGRect(x: 400, y: 200, width: 300, height: 200)) -> WindowSnapshot {
+        WindowSnapshot(id: id, pid: pid, owner: owner, layer: layer, bounds: bounds)
+    }
+    func target(_ windows: [WindowSnapshot], hit: UInt32? = nil, at point: CGPoint = p, companions: Set<UInt32> = []) -> GuestPointer.Target {
+        GuestPointer.target(at: point, hit: hit ?? windows.first { $0.bounds.contains(point) }?.id ?? 0, window: 10, owner: 100, windows: windows, companions: companions)
+    }
+    expect("guest pointer: the shared window on top", target([shared]), .window)
+    expect("guest pointer: the shared window with another app beside it", target([over(20, pid: 200, owner: "Mail", bounds: CGRect(x: 700, y: 100, width: 300, height: 600)), shared]), .window)
+    expect("guest pointer: covered by another app", target([over(20, pid: 200, owner: "Mail"), shared]), .elsewhere)
+    expect("guest pointer: an app behind the shared window doesn't matter", target([shared, over(20, pid: 200, owner: "Mail")]), .window)
+    expect("guest pointer: covered by another app's floating panel", target([over(20, pid: 200, owner: "Notes", layer: 3), shared]), .elsewhere)
+    expect("guest pointer: covered by a notification", target([over(20, pid: 201, owner: "Notification Center", layer: 21), shared]), .elsewhere)
+    expect("guest pointer: covered by the menu bar", target([over(20, pid: 1, owner: "Window Server", layer: 24), shared]), .elsewhere)
+    expect("guest pointer: covered by another window of the same app", target([over(11, pid: 100, owner: "Scratch"), shared]), .elsewhere)
+    expect("guest pointer: or by its floating panel that is no companion", target([over(11, pid: 100, owner: "Scratch", layer: 3), shared]), .elsewhere)
+    expect("guest pointer: on its own sheet or dialog", target([over(11, pid: 100, owner: "Scratch"), shared], companions: [11]), .companion)
+    expect("guest pointer: on its open panel, which a system service owns",
+           target([over(12, pid: 555, owner: "Open and Save Panel Service (Scratch)"), shared], companions: [12]), .companion)
+    expect("guest pointer: on an open panel of someone else", target([over(12, pid: 555, owner: "Open and Save Panel Service (Mail)"), shared]), .elsewhere)
+    expect("guest pointer: on a menu of the same app", target([over(13, pid: 100, owner: "Scratch", layer: GuestPointer.menuLayer), shared]), .companion)
+    expect("guest pointer: on another app's menu", target([over(13, pid: 200, owner: "Mail", layer: GuestPointer.menuLayer), shared]), .elsewhere)
+    expect("guest pointer: another app over the window's own sheet", target([over(20, pid: 200, owner: "Mail"), over(11, pid: 100, owner: "Scratch"), shared], companions: [11]), .elsewhere)
+    expect("guest pointer: nothing there", target([], hit: 0), .elsewhere)
+    expect("guest pointer: the desktop", target([shared], hit: 0, at: CGPoint(x: 5, y: 5)), .elsewhere)
+    let dragImage = over(30, pid: 100, owner: "Scratch", layer: 500)
+    expect("guest pointer: a drag image lets the pointer through to the window", target([dragImage, shared], hit: 10), .window)
+    expect("guest pointer: or to whatever else is under it", target([dragImage, over(20, pid: 200, owner: "Mail"), shared], hit: 20), .elsewhere)
+    expect("guest pointer: a window that moved away since the hit test", target([shared], hit: 10, at: CGPoint(x: 5, y: 5)), .elsewhere)
+    expect("guest pointer: a window that vanished since the hit test", target([shared], hit: 77), .elsewhere)
+
+    let edge = GuestPointer.inside(CGPoint(x: 1000, y: 700), shared.bounds)
+    check("guest pointer: the far edge is moved just inside the window", shared.bounds.contains(edge) && edge.x > 998 && edge.y > 698)
+    expect("guest pointer: other points stay", GuestPointer.inside(p, shared.bounds), p)
+
+    let last = CGPoint(x: 450, y: 250)
+    expect("guest pointer: an allowed press lands", GuestPointer.point(.down, at: p, allowed: true, last: nil), p)
+    expect("guest pointer: a press elsewhere is dropped", GuestPointer.point(.down, at: p, allowed: false, last: nil), nil)
+    expect("guest pointer: hovering elsewhere is dropped", GuestPointer.point(.move, at: p, allowed: false, last: nil), nil)
+    expect("guest pointer: hovering over the window moves the pointer", GuestPointer.point(.move, at: p, allowed: true, last: nil), p)
+    expect("guest pointer: a drag goes on where it is allowed", GuestPointer.point(.drag, at: p, allowed: true, last: last), p)
+    expect("guest pointer: a drag point elsewhere is skipped", GuestPointer.point(.drag, at: p, allowed: false, last: last), nil)
+    expect("guest pointer: a drag whose press was dropped does nothing", GuestPointer.point(.drag, at: p, allowed: true, last: nil), nil)
+    expect("guest pointer: a release lands where it is allowed", GuestPointer.point(.up, at: p, allowed: true, last: last), p)
+    expect("guest pointer: a release elsewhere lands at the last allowed point", GuestPointer.point(.up, at: p, allowed: false, last: last), last)
+    expect("guest pointer: a release whose press was dropped does nothing", GuestPointer.point(.up, at: p, allowed: true, last: nil), nil)
+}
+
+private func guestPaceTests() {
+    var pace = GuestPace()
+    check("guest pace: a first click may raise the window", pace.mayRaise(now: 100))
+    pace.raised(from: 100, to: 100.1)
+    check("guest pace: another click right after may not", !pace.mayRaise(now: 100.2))
+    check("guest pace: it rests ten times as long as the raise took", !pace.mayRaise(now: 101.09) && pace.mayRaise(now: 101.11))
+    pace.raised(from: 200, to: 200.001)
+    check("guest pace: a quick raise hardly rests", pace.mayRaise(now: 200.02))
 }

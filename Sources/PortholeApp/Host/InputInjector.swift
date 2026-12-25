@@ -6,6 +6,7 @@ import PortholeCore
 final class InputInjector {
     private let source: CGEventSource? = PortholeEventTag.source()
     private var held = HeldInput()
+    private var pace = GuestPace()
     private var axWindows: [UInt32: AXUIElement] = [:]
     let textBatch = TextBatch.units()
     static let resizeTimeout: Float = 0.25
@@ -17,13 +18,16 @@ final class InputInjector {
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
-    func handle(_ m: Message, from who: String, confined: Bool = false) {
+    func handle(_ m: Message, from who: String, guest companions: Set<UInt32>? = nil) {
         guard let id = m.win, let live = LiveWindow.lookup(id) else { return }
         let focus: () -> Void = { [weak self] in self?.focus(id: id, live: live) }
-        if confined, m.t == .key || m.t == .text, !guestMayType(m, id: id, live: live, focus: focus) { return }
+        if companions != nil, m.t == .key || m.t == .text, !guestMayType(m, id: id, live: live, focus: focus) { return }
+        let target: ((CGPoint) -> GuestPointer.Target)? = companions.map { companions in
+            { Self.target(at: $0, window: id, owner: live.pid, companions: companions) }
+        }
         switch m.t {
-        case .mouse: mouse(m, from: who, window: id, bounds: live.bounds, focus: focus)
-        case .scroll: scroll(m, bounds: live.bounds)
+        case .mouse: mouse(m, from: who, window: id, bounds: live.bounds, focus: focus, target: target)
+        case .scroll: scroll(m, bounds: live.bounds, target: target)
         case .key: key(m, from: who, window: id, focus: focus)
         case .text: text(m, focus: focus)
         case .resize: break
@@ -41,6 +45,27 @@ final class InputInjector {
         case .text: text(m, focus: none)
         default: break
         }
+    }
+
+    private static func target(at p: CGPoint, window id: UInt32, owner: pid_t, companions: Set<UInt32>) -> GuestPointer.Target {
+        let flipped = NSPoint(x: p.x, y: CGDisplayBounds(CGMainDisplayID()).height - p.y)
+        let hit = NSWindow.windowNumber(at: flipped, belowWindowWithWindowNumber: 0)
+        return GuestPointer.target(at: p, hit: UInt32(clamping: hit), window: id, owner: owner, windows: HostRoom.onScreenWindows(), companions: companions)
+    }
+
+    private func guestRaise(_ focus: () -> Void, until done: () -> Bool = { true }) {
+        let start = ProcessInfo.processInfo.systemUptime
+        guard pace.mayRaise(now: start) else { return }
+        focus()
+        while !done(), ProcessInfo.processInfo.systemUptime - start < GuestPace.longestWait { usleep(5000) }
+        pace.raised(from: start, to: ProcessInfo.processInfo.systemUptime)
+    }
+
+    private func guestPoint(_ kind: Message.MouseKind, at p: CGPoint, last: CGPoint?, target: (CGPoint) -> GuestPointer.Target, focus: () -> Void) -> CGPoint? {
+        if kind == .down, target(p) != .companion { guestRaise(focus) { target(p) != .elsewhere } }
+        let landed = GuestPointer.point(kind, at: p, allowed: target(p) != .elsewhere, last: last)
+        if landed == nil { Log.debug("input: dropped a guest's \(kind.rawValue) because something else is there") }
+        return landed
     }
 
     private func guestMayType(_ m: Message, id: UInt32, live: LiveWindow, focus: () -> Void) -> Bool {
@@ -66,6 +91,7 @@ final class InputInjector {
         AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
         NSRunningApplication(processIdentifier: live.pid)?.activate()
         if let w = AXWindows.window(id: id, pid: live.pid) {
+            AXUIElementSetMessagingTimeout(w, 0.5)
             AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
             AXUIElementSetAttributeValue(w, kAXFocusedAttribute as CFString, kCFBooleanTrue)
             AXUIElementPerformAction(w, kAXRaiseAction as CFString)
@@ -77,10 +103,15 @@ final class InputInjector {
         for e in InjectedRelease.events(releases, mods: held.modifiers(), source: source) { e.post(tap: .cghidEventTap) }
     }
 
-    private func mouse(_ m: Message, from who: String, window id: UInt32, bounds: CGRect, focus: () -> Void) {
+    private func mouse(_ m: Message, from who: String, window id: UInt32, bounds: CGRect, focus: () -> Void,
+                       target: ((CGPoint) -> GuestPointer.Target)? = nil) {
         var p = globalPoint(nx: m.x ?? 0.5, ny: m.y ?? 0.5, windowBounds: bounds)
         let btn = m.btn ?? 0
         let kind = m.kind ?? .move
+        if let target {
+            guard let landed = guestPoint(kind, at: GuestPointer.inside(p, bounds), last: held.point(of: .button(btn), by: who), target: target, focus: focus) else { return }
+            p = landed
+        }
         if kind != .move, WholeMac.blocksInjectedClick(at: p, guarded: WholeMacPrompt.guarded + GuardedPanel.visibleFrames()) {
             guard kind == .up, let last = held.point(of: .button(btn), by: who) else {
                 Log.info("input: dropped a viewer click on the Whole Mac question")
@@ -90,7 +121,7 @@ final class InputInjector {
         }
         switch kind {
         case .down:
-            focus()
+            if target == nil { focus() }
             held.press(.button(btn), by: who, window: id, at: p)
         case .up:
             held.release(.button(btn), by: who)
@@ -106,8 +137,12 @@ final class InputInjector {
         e.post(tap: .cghidEventTap)
     }
 
-    private func scroll(_ m: Message, bounds: CGRect) {
-        let p = globalPoint(nx: m.x ?? 0.5, ny: m.y ?? 0.5, windowBounds: bounds)
+    private func scroll(_ m: Message, bounds: CGRect, target: ((CGPoint) -> GuestPointer.Target)? = nil) {
+        var p = globalPoint(nx: m.x ?? 0.5, ny: m.y ?? 0.5, windowBounds: bounds)
+        if let target {
+            p = GuestPointer.inside(p, bounds)
+            guard target(p) != .elsewhere else { return }
+        }
         CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: p, mouseButton: .left)?
             .post(tap: .cghidEventTap)
         let (wheel1, wheel2) = MouseMapping.wheelDeltas(dx: m.dx, dy: m.dy)

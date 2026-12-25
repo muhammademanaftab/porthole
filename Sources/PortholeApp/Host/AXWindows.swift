@@ -27,6 +27,7 @@ enum AXWindows {
 
     static func attachedWindowIDs(parent: UInt32, pid: pid_t) -> Set<UInt32> {
         guard let w = window(id: parent, pid: pid) else { return [] }
+        AXUIElementSetMessagingTimeout(w, 0.5)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(w, kAXChildrenAttribute as CFString, &value) == .success,
               let children = value as? [AXUIElement] else { return [] }

@@ -92,6 +92,8 @@ func companionTests() {
     expect("tracker: AX is asked once about the new windows", asked, [[11, 12]])
     expect("tracker: an attached sheet stays in the picture, the alert is offered to each viewer", announced(a1), ["12>mac-a", "12>mac-b"])
     expect("tracker: the alert is recorded under its parent", tr.parent(of: 12), 10)
+    expect("tracker: the window's family is its sheet and its alert", tr.family(of: 10), [11, 12])
+    expect("tracker: another window has none of them", tr.family(of: 9), [])
     check("tracker: only viewers it was offered to may open it",
           tr.mayOpen(12, by: "mac-a", parentViewers: viewers) && !tr.mayOpen(12, by: "mac-c", parentViewers: viewers.union(["mac-c"])))
     check("tracker: nor a viewer that no longer has the parent open", !tr.mayOpen(12, by: "mac-a", parentViewers: ["mac-b"]))
@@ -119,7 +121,14 @@ func companionTests() {
     expect("tracker: companions go when their parent stops being shared", a6, [.gone(15, told: viewers)])
     _ = tr.update(parents: parents(parent), windows: [parent, savePanel]) { _, _ in [] }
     expect("tracker: switching the feature off closes every companion", tr.removeAll(), [.gone(15, told: viewers)])
-    check("tracker: nothing left after that", tr.records.isEmpty)
+    check("tracker: nothing left after that", tr.records.isEmpty && tr.family(of: 10).isEmpty)
+    var two = CompanionTracker()
+    let neighbour = WindowSnapshot(id: 20, pid: 100, owner: "Scratch", layer: 0, bounds: CGRect(x: 260, y: 160, width: 800, height: 600))
+    let bothParents = [UInt32(10): CompanionTracker.Parent(window: parent, baseline: [10, 20], viewers: ["mac-a"]),
+                       20: CompanionTracker.Parent(window: neighbour, baseline: [10, 20], viewers: ["mac-a"])]
+    let a7 = two.update(parents: bothParents, windows: [parent, neighbour, sheet]) { p, _ in p == 20 ? [11] : [] }
+    check("tracker: a sheet belongs to the window it is attached to, not to another shared window beside it",
+          a7.isEmpty && two.family(of: 20) == [11] && two.family(of: 10).isEmpty)
     var re = CompanionTracker()
     let only: Set<String> = ["mac-a"]
     _ = re.update(parents: parents(parent, only), windows: [parent, alert]) { _, _ in [] }
