@@ -474,10 +474,12 @@ const phases = {
   failed: (why) => ["Can't Open This Window", why || 'The host did not answer.', false],
 };
 let phase = null;
+const showing = () => opened && !phase;
 function overlay(kind, why) {
   phase = kind;
   $('overlay').classList.toggle('on', !!kind);
   if (!kind) return;
+  releaseHeld();
   const [title, text, busy] = phases[kind](why);
   $('otitle').textContent = title; $('otext').textContent = text;
   $('ospin').hidden = !busy;
@@ -638,13 +640,14 @@ video.addEventListener('pointerdown', e => {
   sendMouse(out, e);
 });
 video.addEventListener('pointerup', e => {
-  if (allowed()) sendMouse(pointer.up(e, geom()), e);
+  if (showing() && allowed()) sendMouse(pointer.up(e, geom()), e);
   if (e.pointerType === 'touch') toggleBar();
 });
-video.addEventListener('pointercancel', e => sendMouse(pointer.lost(e), e));
-video.addEventListener('lostpointercapture', e => sendMouse(pointer.lost(e), e));
+function pointerLost(e) { if (showing()) sendMouse(pointer.lost(e), e); }
+video.addEventListener('pointercancel', pointerLost);
+video.addEventListener('lostpointercapture', pointerLost);
 video.addEventListener('pointermove', e => {
-  if (allowed()) sendMouse(pointer.move(e, geom(), performance.now()), e);
+  if (showing() && allowed()) sendMouse(pointer.move(e, geom(), performance.now()), e);
 });
 video.addEventListener('wheel', e => {
   if (!allowed()) return;
@@ -656,11 +659,12 @@ video.addEventListener('wheel', e => {
 
 const heldKeys = new Set();
 function releaseHeld() {
+  if (!hostP) return;
   for (const o of pointer.release()) send(o.msg, o.reliable);
   for (const m of PC.releaseKeys(winId, heldKeys)) send(m);
 }
 function onKey(e, down) {
-  if (!winId || !room) return;
+  if (!showing()) return;
   if (down) unlockSound();
   if (!allowed()) { if (down && !e.repeat && !e.metaKey && !e.ctrlKey) viewOnly(); return; }
   if (down && !guest && PC.isCopyShortcut(e, isMac)) clip.copying();
@@ -697,9 +701,8 @@ function pageLeft() { releaseHeld(); clip.left(); }
 window.addEventListener('blur', pageLeft);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pageLeft(); });
 window.addEventListener('paste', async e => {
-  if (!winId || !allowed()) return;
+  if (!showing() || !allowed()) return;
   e.preventDefault();
-  if (!room) return;
   const text = e.clipboardData.getData('text');
   const out = clip.paste(text, !!guest);
   if (out.text) {

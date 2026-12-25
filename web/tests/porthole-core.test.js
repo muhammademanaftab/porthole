@@ -606,6 +606,14 @@ test('index.html opens its window again whenever the host may be a new one', () 
   assert.equal(html.match(/room\.on\(LK\.RoomEvent\.Track/g).length, 4);
 });
 
+test('index.html takes keys and paste only while it shows the window, and releases them when it stops', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.includes('const showing = () => opened && !phase;'));
+  assert.ok(html.includes('function onKey(e, down) {\n  if (!showing()) return;'));
+  assert.ok(html.includes("window.addEventListener('paste', async e => {\n  if (!showing() || !allowed()) return;"));
+  assert.ok(html.includes('  if (!kind) return;\n  releaseHeld();'));
+});
+
 const sample = [
   { id: 1, app: 'TextEdit', title: 'Shopping List', w: 640, h: 480 },
   { id: 2, app: 'Safari', title: 'Caf\u00e9 menu', w: 1280, h: 800 },
