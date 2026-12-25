@@ -61,6 +61,10 @@ final class Connection: NSObject, RoomDelegate {
         return false
     }
 
+    private var overTailscale: Bool {
+        activeAddress.flatMap { splitHostAddress($0) }.map { addressScope($0.host) } == .tailscale
+    }
+
     var hostParticipant: RemoteParticipant? {
         room.remoteParticipants[Participant.Identity(from: "host")]
     }
@@ -536,7 +540,7 @@ final class Connection: NSObject, RoomDelegate {
     nonisolated func room(_ room: Room, didStartReconnectWithMode reconnectMode: ReconnectMode) {
         Task { @MainActor in
             guard !self.closing else { return }
-            if self.isPaired {
+            if self.isPaired, !self.overTailscale {
                 self.unproven = true
                 if !self.establishing { await self.reconnect(dropFirst: true) }
                 return
@@ -549,7 +553,7 @@ final class Connection: NSObject, RoomDelegate {
     nonisolated func room(_ room: Room, didCompleteReconnectWithMode reconnectMode: ReconnectMode) {
         Task { @MainActor in
             self.sdkReconnecting = false
-            guard !self.closing, !self.isPaired else { return }
+            guard !self.closing, !self.unproven else { return }
             if reconnectMode == .full { self.reopenWindows() } else { self.onLink?(.connected) }
         }
     }
