@@ -211,14 +211,14 @@ private func trackPlanTests() {
     let mac = TrackGrantPlan.Participant(sid: "PA_mac", identity: "view-Air-abc.0123456789abcdef")
     let none = TrackGrantPlan.make(participants: [mac], tracks: tracks, link: { _ in nil }, parent: parent, sharedParents: [77, 88])
     expect("track plan: with no guests every viewer may subscribe", none, TrackGrantPlan(allParticipantsAllowed: true, grants: []))
-    let armed = TrackGrantPlan.make(participants: [mac], tracks: tracks, link: { _ in nil }, parent: parent, sharedParents: [77], linksExist: true)
+    let armed = TrackGrantPlan.make(participants: [mac], tracks: tracks, link: { _ in nil }, parent: parent, sharedParents: [77], closed: true)
     check("track plan: while any share link is live the default is closed before a guest joins",
           !armed.allParticipantsAllowed && armed.grants == [TrackGrant(participantSid: "PA_mac", allTracks: true, trackSids: [])])
     let old = TrackGrantPlan.Participant(sid: "PA_old", identity: "view-Old-xyz.fedcba9876543210")
     let afterUnpair = TrackGrantPlan.make(participants: [mac, old], tracks: tracks, link: { _ in nil }, parent: parent, sharedParents: [77], accepted: { $0 != old.identity })
     check("track plan: an unpaired Mac still in the room gets no tracks while the others keep theirs",
           !afterUnpair.allParticipantsAllowed && afterUnpair.grants == [TrackGrant(participantSid: "PA_mac", allTracks: true, trackSids: []), TrackGrant(participantSid: "PA_old", allTracks: false, trackSids: [])])
-    let fresh = TrackGrantPlan.make(participants: [], tracks: tracks, link: { _ in nil }, parent: parent, sharedParents: [], linksExist: true)
+    let fresh = TrackGrantPlan.make(participants: [], tracks: tracks, link: { _ in nil }, parent: parent, sharedParents: [], closed: true)
     check("track plan: a guest who joins before the next update sees nothing", !fresh.allParticipantsAllowed && fresh.grants.isEmpty)
     let g1 = TrackGrantPlan.Participant(sid: "PA_g1", identity: "guest-0a1b2c3d-aaaaaa")
     let g2 = TrackGrantPlan.Participant(sid: "PA_g2", identity: "guest-0a1b2c3e-bbbbbb")

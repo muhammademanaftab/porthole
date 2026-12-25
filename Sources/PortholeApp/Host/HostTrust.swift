@@ -22,6 +22,11 @@ final class HostTrust: NSObject, RoomDelegate {
         self.host = host
         host.room.add(delegate: self)
         host.accepts = { [weak self] who in self?.accepts(who) ?? false }
+        host.recentlyUnpaired = { [store] in
+            let changed = (try? FileManager.default.attributesOfItem(atPath: store.url.path))?[.modificationDate] as? Date
+            var gate = GuestRoomGate.restored(fileChanged: changed)
+            return gate.closed(live: [], now: Date())
+        }
         let t = Timer(timeInterval: 3, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.removeUnpaired() } }
         RunLoop.main.add(t, forMode: .common)
     }

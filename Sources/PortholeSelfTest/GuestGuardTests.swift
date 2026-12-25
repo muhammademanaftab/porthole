@@ -92,7 +92,7 @@ private func roomGateTests() {
     let mac = TrackGrantPlan.Participant(sid: "PA_mac", identity: "view-Air-abc.0123456789abcdef")
     let back = TrackGrantPlan.Participant(sid: "PA_g", identity: "guest-0a1b2c3d-aaaaaa")
     let plan = TrackGrantPlan.make(participants: [mac, back], tracks: [.init(sid: "TR_1", name: "win-1")], link: { _ in nil }, parent: { _ in nil },
-                                   sharedParents: [1], linksExist: false)
+                                   sharedParents: [1], closed: false)
     check("room gate: a revoked guest rejoining with a saved token closes the room before it is kicked",
           !plan.allParticipantsAllowed && plan.grants.first { $0.participantSid == "PA_g" }?.trackSids == [])
     check("room gate: owners keep every track meanwhile", plan.grants.first { $0.participantSid == "PA_mac" }?.allTracks == true)

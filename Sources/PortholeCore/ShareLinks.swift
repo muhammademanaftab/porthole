@@ -324,9 +324,9 @@ public struct TrackGrantPlan: Equatable, Sendable {
     }
 
     public static func make(participants: [Participant], tracks: [Track], link: (String) -> ShareLink?,
-                            parent: (UInt32) -> UInt32?, sharedParents: Set<UInt32>, linksExist: Bool = false,
+                            parent: (UInt32) -> UInt32?, sharedParents: Set<UInt32>, closed: Bool = false,
                             accepted: (String) -> Bool = { _ in true }) -> TrackGrantPlan {
-        guard linksExist || participants.contains(where: { GuestIdentity.isGuest($0.identity) || !accepted($0.identity) }) else {
+        guard closed || participants.contains(where: { GuestIdentity.isGuest($0.identity) || !accepted($0.identity) }) else {
             return TrackGrantPlan(allParticipantsAllowed: true, grants: [])
         }
         let grants = participants.sorted { $0.identity < $1.identity }.map { p -> TrackGrant in

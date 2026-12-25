@@ -46,6 +46,7 @@ final class HostRoom: NSObject, RoomDelegate {
     var guestWindowMatches: (ShareLink) -> Bool = { _ in false }
     var guestControlSwitch: () -> Bool = { false }
     var shareLinksExist: () -> Bool = { false }
+    var recentlyUnpaired: () -> Bool = { false }
     var onGuestAsk: ((String, ShareLink) -> Void)?
     var onGuestRefused: ((String) -> Void)?
     var onGuestsChanged: (() -> Void)?
@@ -130,6 +131,7 @@ final class HostRoom: NSObject, RoomDelegate {
         let opts = RoomOptions(adaptiveStream: false, dynacast: true, suspendLocalVideoTracksInBackground: false)
         try await room.connect(url: url, token: makeToken?() ?? "", roomOptions: opts)
         isConnected = true
+        trackSender = TrackPlanSender()
         onChange?()
         await updateTrackPermissions()
     }
@@ -658,7 +660,7 @@ final class HostRoom: NSObject, RoomDelegate {
         let tracker = tracker
         let links = Dictionary(participants.map { p in (p.identity, guestLink?(p.identity).flatMap { guestWindowMatches($0) ? $0 : nil }) }, uniquingKeysWith: { a, _ in a })
         let plan = TrackGrantPlan.make(participants: participants, tracks: tracks, link: { links[$0] ?? nil },
-                                       parent: { tracker.parent(of: $0) }, sharedParents: Set(parentIDs), linksExist: shareLinksExist(),
+                                       parent: { tracker.parent(of: $0) }, sharedParents: Set(parentIDs), closed: shareLinksExist() || recentlyUnpaired(),
                                        accepted: { [accepts] in accepts?($0) ?? true })
         guard trackSender.shouldSend(plan) else { return }
         trackSender.sending(plan)
