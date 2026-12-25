@@ -256,7 +256,7 @@ async function connect(pw) {
   room.registerByteStreamHandler(PC.THUMB_TOPIC, imageHandler(thumbs, 'image/jpeg', paintCard));
   room.registerByteStreamHandler(PC.ICON_TOPIC, imageHandler(icons, 'image/png', iconArrived));
   room.on(LK.RoomEvent.AudioPlaybackStatusChanged, showSound);
-  room.on(LK.RoomEvent.Reconnecting, () => { setLink('Reconnecting…'); if (winId) overlay('reconnecting'); });
+  room.on(LK.RoomEvent.Reconnecting, () => { setLink('Reconnecting…'); if (showing() || phase === 'opening') overlay('reconnecting'); });
   room.on(LK.RoomEvent.Reconnected, () => {
     if (hostArrived(room.remoteParticipants.get('host')) || !hostP) return;
     setLink(null);
