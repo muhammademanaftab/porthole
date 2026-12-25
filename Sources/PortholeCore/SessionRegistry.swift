@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 public struct SessionRegistry: Sendable {
@@ -106,5 +107,80 @@ public final class StartGate<Key: Hashable & Sendable>: @unchecked Sendable {
 
     public func finish(_ key: Key) {
         lock.lock(); tasks[key] = nil; lock.unlock()
+    }
+}
+
+public struct HeldInput: Sendable {
+    public enum Item: Hashable, Sendable { case key(UInt16), button(Int) }
+
+    public struct Release: Equatable, Sendable {
+        public var item: Item
+        public var point: CGPoint
+
+        public init(item: Item, point: CGPoint) { self.item = item; self.point = point }
+    }
+
+    public struct Holder: Hashable, Sendable {
+        public var who: String
+        public var window: UInt32
+
+        public init(who: String, window: UInt32) { self.who = who; self.window = window }
+    }
+
+    private struct Press: Hashable, Sendable { var who: String; var item: Item }
+    private struct Place: Sendable { var window: UInt32; var point: CGPoint; var mods: Modifiers }
+    private var presses: [Press: Place] = [:]
+
+    public init() {}
+
+    public mutating func press(_ item: Item, by who: String, window: UInt32, at point: CGPoint = .zero, mods: Modifiers = []) {
+        presses[Press(who: who, item: item)] = Place(window: window, point: point, mods: mods)
+    }
+
+    public mutating func move(_ item: Item, by who: String, to point: CGPoint) {
+        presses[Press(who: who, item: item)]?.point = point
+    }
+
+    public mutating func release(_ item: Item, by who: String) {
+        presses[Press(who: who, item: item)] = nil
+    }
+
+    public func isHeld(_ item: Item, by who: String) -> Bool { presses[Press(who: who, item: item)] != nil }
+
+    public func point(of item: Item, by who: String) -> CGPoint? { presses[Press(who: who, item: item)]?.point }
+
+    public func modifiers(by who: String? = nil) -> Modifiers {
+        presses.reduce(into: Modifiers()) { out, held in
+            guard who == nil || held.key.who == who, Self.isModifier(held.key.item) else { return }
+            out.formUnion(held.value.mods)
+        }
+    }
+
+    public var keyHolders: Set<Holder> {
+        Set(presses.compactMap { press, place in
+            guard case .key = press.item else { return nil }
+            return Holder(who: press.who, window: place.window)
+        })
+    }
+
+    public mutating func drop(by who: String? = nil, window: UInt32? = nil) -> [Release] {
+        let gone = presses.filter { (who == nil || $0.key.who == who) && (window == nil || $0.value.window == window) }
+        for press in gone.keys { presses[press] = nil }
+        let still = Set(presses.keys.map(\.item))
+        var points: [Item: CGPoint] = [:]
+        for (press, place) in gone where !still.contains(press.item) { points[press.item] = place.point }
+        return points.map { Release(item: $0.key, point: $0.value) }.sorted { Self.order($0.item) < Self.order($1.item) }
+    }
+
+    private static func isModifier(_ item: Item) -> Bool {
+        if case .key(let code) = item { return Modifiers.flagKeyCodes.contains(code) }
+        return false
+    }
+
+    private static func order(_ item: Item) -> (Int, Int) {
+        switch item {
+        case .button(let n): return (0, n)
+        case .key(let code): return (isModifier(item) ? 2 : 1, Int(code))
+        }
     }
 }

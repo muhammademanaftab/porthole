@@ -115,6 +115,23 @@ public enum InjectedText {
     }
 }
 
+public enum InjectedRelease {
+    public static func events(_ releases: [HeldInput.Release], mods: Modifiers, source: CGEventSource?) -> [CGEvent] {
+        releases.compactMap { release in
+            switch release.item {
+            case .button(let btn):
+                return CGEvent(mouseEventSource: source, mouseType: MouseMapping.eventType(.up, button: btn), mouseCursorPosition: release.point,
+                               mouseButton: MouseMapping.button(btn))
+            case .key(let code):
+                guard let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false) else { return nil }
+                if Modifiers.flagKeyCodes.contains(code) { e.type = .flagsChanged }
+                e.flags = mods.cgEventFlags
+                return e
+            }
+        }
+    }
+}
+
 public func guardedPanelRect(_ frame: CGRect, primaryHeight: CGFloat) -> CGRect {
     CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
 }

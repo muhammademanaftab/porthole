@@ -5,7 +5,7 @@ import PortholeCore
 @MainActor
 final class InputInjector {
     private let source: CGEventSource? = PortholeEventTag.source()
-    private var buttonsDown: Set<Int> = []
+    private var held = HeldInput()
     private var axWindows: [UInt32: AXUIElement] = [:]
     let textBatch = TextBatch.units()
     static let resizeTimeout: Float = 0.25
@@ -17,27 +17,27 @@ final class InputInjector {
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
-    func handle(_ m: Message, confined: Bool = false) {
+    func handle(_ m: Message, from who: String, confined: Bool = false) {
         guard let id = m.win, let live = LiveWindow.lookup(id) else { return }
         let focus: () -> Void = { [weak self] in self?.focus(id: id, live: live) }
         if confined, m.t == .key || m.t == .text, !guestMayType(m, id: id, live: live, focus: focus) { return }
         switch m.t {
-        case .mouse: mouse(m, bounds: live.bounds, focus: focus)
+        case .mouse: mouse(m, from: who, window: id, bounds: live.bounds, focus: focus)
         case .scroll: scroll(m, bounds: live.bounds)
-        case .key: key(m, focus: focus)
+        case .key: key(m, from: who, window: id, focus: focus)
         case .text: text(m, focus: focus)
         case .resize: break
         default: break
         }
     }
 
-    func handle(_ m: Message, screen bounds: CGRect) {
+    func handle(_ m: Message, from who: String, screen id: UInt32, bounds: CGRect) {
         guard WholeMac.acceptsInput(m.t) else { return }
         let none: () -> Void = {}
         switch m.t {
-        case .mouse: mouse(m, bounds: bounds, focus: none)
+        case .mouse: mouse(m, from: who, window: id, bounds: bounds, focus: none)
         case .scroll: scroll(m, bounds: bounds)
-        case .key: key(m, focus: none)
+        case .key: key(m, from: who, window: id, focus: none)
         case .text: text(m, focus: none)
         default: break
         }
@@ -72,31 +72,31 @@ final class InputInjector {
         }
     }
 
-    func releaseAllButtons() {
-        guard !buttonsDown.isEmpty else { return }
-        let p = CGEvent(source: nil)?.location ?? .zero
-        for btn in buttonsDown {
-            CGEvent(mouseEventSource: source, mouseType: MouseMapping.eventType(.up, button: btn), mouseCursorPosition: p,
-                    mouseButton: MouseMapping.button(btn))?.post(tap: .cghidEventTap)
-        }
-        buttonsDown.removeAll()
+    func releaseHeld(by who: String? = nil, window: UInt32? = nil) {
+        let releases = held.drop(by: who, window: window)
+        for e in InjectedRelease.events(releases, mods: held.modifiers(), source: source) { e.post(tap: .cghidEventTap) }
     }
 
-    private func mouse(_ m: Message, bounds: CGRect, focus: () -> Void) {
-        let p = globalPoint(nx: m.x ?? 0.5, ny: m.y ?? 0.5, windowBounds: bounds)
+    private func mouse(_ m: Message, from who: String, window id: UInt32, bounds: CGRect, focus: () -> Void) {
+        var p = globalPoint(nx: m.x ?? 0.5, ny: m.y ?? 0.5, windowBounds: bounds)
         let btn = m.btn ?? 0
         let kind = m.kind ?? .move
         if kind != .move, WholeMac.blocksInjectedClick(at: p, guarded: WholeMacPrompt.guarded + GuardedPanel.visibleFrames()) {
-            Log.info("input: dropped a viewer click on the Whole Mac question")
-            return
+            guard kind == .up, let last = held.point(of: .button(btn), by: who) else {
+                Log.info("input: dropped a viewer click on the Whole Mac question")
+                return
+            }
+            p = last
         }
         switch kind {
         case .down:
             focus()
-            buttonsDown.insert(btn)
+            held.press(.button(btn), by: who, window: id, at: p)
         case .up:
-            buttonsDown.remove(btn)
-        case .drag, .move:
+            held.release(.button(btn), by: who)
+        case .drag:
+            held.move(.button(btn), by: who, to: p)
+        case .move:
             break
         }
         guard let e = CGEvent(mouseEventSource: source, mouseType: MouseMapping.eventType(kind, button: btn),
@@ -121,9 +121,10 @@ final class InputInjector {
         Modifiers(rawValue: mods ?? 0).cgEventFlags
     }
 
-    private func key(_ m: Message, focus: () -> Void) {
+    private func key(_ m: Message, from who: String, window id: UInt32, focus: () -> Void) {
         guard let code = m.code else { return }
         let down = m.down ?? true
+        if down { held.press(.key(code), by: who, window: id, mods: Modifiers(rawValue: m.mods ?? 0)) } else { held.release(.key(code), by: who) }
         if Modifiers.flagKeyCodes.contains(code) {
             guard let e = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down) else { return }
             e.type = .flagsChanged
@@ -147,7 +148,6 @@ final class InputInjector {
 
     func typeIntoLockScreen(_ password: String, stillLocked: () -> Bool) async -> Bool {
         guard stillLocked() else { return false }
-        releaseAllButtons()
         return await LockScreenTyping.post(LockScreenTyping.sequence(password, source: source), stillLocked: stillLocked,
                                            post: { $0.post(tap: .cghidEventTap) },
                                            pause: { try? await Task.sleep(nanoseconds: 6_000_000) })
@@ -177,6 +177,7 @@ final class InputInjector {
     }
 
     func forget(_ id: UInt32) {
+        releaseHeld(window: id)
         axWindows[id] = nil
     }
 

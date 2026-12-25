@@ -10,6 +10,7 @@ extension HostRoom {
         }
         Log.info("unlock: \(who) asks to unlock the screen; waking the display", .trust)
         let input = input
+        input.releaseHeld()
         let run = LockScreenUnlock(
             isLocked: { Session.isScreenLocked },
             wake: { Power.wakeDisplay() },

@@ -244,9 +244,9 @@ extension HostRoom {
         }
     }
 
-    func screenInput(_ m: Message, _ id: UInt32) {
+    func screenInput(_ m: Message, _ id: UInt32, from who: String) {
         guard WholeMac.mayControl(mode: wholeMac.mode()), let d = wholeMac.displays[id] else { return }
-        input.handle(m, screen: CGDisplayBounds(d))
+        input.handle(m, from: who, screen: id, bounds: CGDisplayBounds(d))
         sessions[id]?.noteInput()
     }
 

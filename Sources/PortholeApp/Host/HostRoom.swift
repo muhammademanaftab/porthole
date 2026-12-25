@@ -141,7 +141,7 @@ final class HostRoom: NSObject, RoomDelegate {
         baselines.removeAll()
         stage.unparkAll()
         stage.becameEmpty()
-        input.releaseAllButtons()
+        input.releaseHeld()
         wholeMacReset()
         onChange?()
         var delay: UInt64 = 1
@@ -188,7 +188,7 @@ final class HostRoom: NSObject, RoomDelegate {
             self.thumbAskedAt[who] = nil
             self.thumbTaskIDs[who] = nil
             self.lockWarnedAt[who] = nil
-            self.input.releaseAllButtons()
+            self.input.releaseHeld(by: who)
             self.wholeMacViewerLeft(who)
             for id in self.viewerPrefs.keys { self.viewerPrefs[id]?[who] = nil }
             for id in self.registry.releaseAll(by: who) { await self.stopSession(id) }
@@ -277,10 +277,10 @@ final class HostRoom: NSObject, RoomDelegate {
                 return
             }
             guard let id = m.win, registry.acceptsInput(id, from: who) else { return }
-            if WholeMac.isScreen(id) { screenInput(m, id); return }
-            await warnIfLocked(who)
-            input.handle(m, confined: GuestIdentity.isGuest(who))
+            if WholeMac.isScreen(id) { screenInput(m, id, from: who); return }
+            input.handle(m, from: who, confined: GuestIdentity.isGuest(who))
             sessions[id]?.noteInput()
+            await warnIfLocked(who)
             if m.t == .resize {
                 guard resizes.offer(id, ResizeJob(message: m, who: who)) else { return }
                 while let job = resizes.next(id) {
@@ -395,6 +395,7 @@ final class HostRoom: NSObject, RoomDelegate {
     }
 
     private func release(_ id: UInt32, by who: String) async {
+        input.releaseHeld(by: who, window: id)
         viewerPrefs[id]?[who] = nil
         tracker.release(id, by: who)
         tracker.parentReleased(id, by: who)
@@ -592,7 +593,7 @@ final class HostRoom: NSObject, RoomDelegate {
     func setControl(_ who: String, _ on: Bool, why: String) async {
         if on { controlling.insert(who) } else {
             controlling.remove(who)
-            input.releaseAllButtons()
+            input.releaseHeld(by: who)
         }
         asking[who] = nil
         Log.info("guest \(who) \(on ? "may control now" : "is view only now") (\(why))", .trust)

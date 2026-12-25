@@ -1,8 +1,10 @@
+import CoreGraphics
 import Foundation
 import PortholeCore
 
 func sessionTests() {
     startGateTests()
+    heldInputTests()
     var r = SessionRegistry()
     expect("sessions: first viewer starts the capture", r.beginOpen(1, by: "A"), .start)
     expect("sessions: second viewer during start waits for it", r.beginOpen(1, by: "B"), .waitForStart)
@@ -112,4 +114,46 @@ private func startGateTests() {
     }
     done.wait()
     for (name, ok) in results { check(name, ok) }
+}
+
+private func heldInputTests() {
+    let cmd: UInt16 = 55, shift: UInt16 = 56, w: UInt16 = 13
+    var h = HeldInput()
+    h.press(.key(cmd), by: "A", window: 1, mods: [.command])
+    h.press(.key(w), by: "A", window: 1, mods: [.command])
+    h.press(.button(0), by: "A", window: 2, at: CGPoint(x: 5, y: 6))
+    check("held input: what a viewer pressed is held by that viewer alone", h.isHeld(.key(cmd), by: "A") && !h.isHeld(.key(cmd), by: "B"))
+    expect("held input: a held button remembers where it was pressed", h.point(of: .button(0), by: "A"), CGPoint(x: 5, y: 6))
+    h.move(.button(0), by: "A", to: CGPoint(x: 9, y: 9))
+    expect("held input: and where it was dragged", h.point(of: .button(0), by: "A"), CGPoint(x: 9, y: 9))
+    h.move(.button(1), by: "A", to: CGPoint(x: 1, y: 1))
+    check("held input: dragging a button that isn't down doesn't press it", !h.isHeld(.button(1), by: "A"))
+    h.release(.key(w), by: "A")
+    check("held input: a released key is no longer held", !h.isHeld(.key(w), by: "A"))
+    h.press(.key(w), by: "A", window: 1, mods: [.command])
+
+    var closed = h
+    expect("held input: a closed window lets go of what was pressed in it, plain keys before modifiers",
+           closed.drop(window: 1).map(\.item), [.key(w), .key(cmd)])
+    expect("held input: and keeps the rest", closed.drop().map(\.item), [.button(0)])
+    expect("held input: nothing is let go twice", closed.drop().count, 0)
+
+    var both = h
+    both.press(.key(cmd), by: "B", window: 1, mods: [.command])
+    expect("held input: a key another viewer also holds stays down when one leaves", both.drop(by: "A").map(\.item), [.button(0), .key(w)])
+    expect("held input: the last one lets it go", both.drop(by: "B").map(\.item), [.key(cmd)])
+    expect("held input: which viewers hold keys, and in which window", h.keyHolders, [HeldInput.Holder(who: "A", window: 1)])
+    expect("held input: a button is let go at its last point", h.drop(by: "A").first, HeldInput.Release(item: .button(0), point: CGPoint(x: 9, y: 9)))
+
+    var m = HeldInput()
+    m.press(.key(cmd), by: "A", window: 1, mods: [.command])
+    m.press(.key(shift), by: "A", window: 1, mods: [.command, .shift])
+    expect("held input: the modifiers down are those of the held modifier keys", m.modifiers(by: "A"), [.command, .shift])
+    m.press(.key(0), by: "A", window: 1, mods: [.control])
+    expect("held input: a letter adds none", m.modifiers(by: "A"), [.command, .shift])
+    check("held input: nor does another viewer", m.modifiers(by: "B").isEmpty)
+    m.release(.key(cmd), by: "A")
+    m.release(.key(shift), by: "A")
+    check("held input: none are left once both are up", m.modifiers(by: "A").isEmpty && m.modifiers().isEmpty)
+    check("held input: a held button alone is no key", { var b = HeldInput(); b.press(.button(0), by: "A", window: 1); return b.keyHolders.isEmpty }())
 }

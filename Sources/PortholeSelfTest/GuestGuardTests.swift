@@ -4,6 +4,7 @@ import PortholeCore
 
 func guestGuardTests() {
     injectedTextTests()
+    injectedReleaseTests()
     trackSenderTests()
     roomGateTests()
     askThrottleTests()
@@ -32,6 +33,17 @@ private func injectedTextTests() {
     check("paste as keystrokes: the releases are key-ups with no modifiers", ups.allSatisfy { $0.t == .key && $0.down == false && $0.mods == 0 && $0.win == 4 })
     expect("paste as keystrokes: nothing held, nothing released", ViewerInput.modifierReleases(win: 4, flags: []).count, 0)
     expect("paste as keystrokes: Control too", ViewerInput.modifierReleases(win: 4, flags: .control).map(\.code), [59])
+}
+
+private func injectedReleaseTests() {
+    let releases = [HeldInput.Release(item: .button(1), point: CGPoint(x: 30, y: 40)), .init(item: .key(13), point: .zero), .init(item: .key(55), point: .zero)]
+    let events = InjectedRelease.events(releases, mods: [.shift], source: PortholeEventTag.source())
+    expect("injected release: a mouse up, a key up and a modifier change", events.map(\.type), [.rightMouseUp, .keyUp, .flagsChanged])
+    expect("injected release: the button goes up at its own point", events.first?.location, CGPoint(x: 30, y: 40))
+    expect("injected release: the keys are the ones that were held", events.dropFirst().map { $0.getIntegerValueField(.keyboardEventKeycode) }, [13, 55])
+    let flags: CGEventFlags = [.maskCommand, .maskAlternate, .maskShift, .maskControl]
+    check("injected release: only modifiers someone still holds stay on", events.dropFirst().allSatisfy { $0.flags.intersection(flags) == .maskShift })
+    check("injected release: every event carries the Porthole tag", events.allSatisfy { PortholeEventTag.isInjected($0) })
 }
 
 private func trackSenderTests() {
