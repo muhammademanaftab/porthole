@@ -41,15 +41,16 @@ func pairingTests() {
     expect("pairing: wrong tries from one address count down to its own limit", outcomes, [.wrong(left: 2), .wrong(left: 1), .locked])
     expect("pairing: that address can't try again, even with the right code", lock.redeem("222222", now: t0), .locked)
     expect("pairing: the code stays active for others", lock.state(now: t0), .active(code: "222222", secondsLeft: 120))
+    for i in 3..<(PairingCodes.maxWrongGuesses - 2) { _ = lock.redeem("222223", source: "10.0.1.\(i)", now: t0) }
     outcomes = ["222223", "22222"].map { lock.redeem($0, source: "10.0.0.6", now: t0) }
-    expect("pairing: the fifth wrong try from anywhere ends the code", outcomes, [.wrong(left: 1), .locked])
+    expect("pairing: the thirtieth wrong try from anywhere ends the code", outcomes, [.wrong(left: 1), .locked])
     expect("pairing: after locking even the right code is refused", lock.redeem("222222", source: "10.0.0.7", now: t0), .locked)
     expect("pairing: state after locking is locked", lock.state(now: t0), .locked)
 
     var again = PairingCodes()
     _ = again.issue(now: t0, random: { 333_333 })
-    for i in 0..<4 { _ = again.redeem("999999", source: "10.0.1.\(i)", now: t0) }
-    expect("pairing: four wrong tries still leave the right code usable", again.redeem("333333", now: t0), .accepted)
+    for i in 0..<29 { _ = again.redeem("999999", source: "10.0.1.\(i)", now: t0) }
+    expect("pairing: 29 wrong tries still leave the right code usable", again.redeem("333333", now: t0), .accepted)
 
     var reissue = PairingCodes()
     _ = reissue.issue(now: t0, random: { 444_444 })
@@ -194,12 +195,12 @@ private func pairingJunkTests(_ routes: WebRoutes, _ desk: PairingDesk, device: 
     for i in 0..<20 { _ = pairOverRoutes(routes, code: "111111", device: String(format: "%016x", i), source: junk) }
     expect("pair junk: twenty wrong codes from one address don't end the code", desk.state(), active)
     expect("pair junk: that address has used up its tries", pairOverRoutes(routes, code: "246810", device: "aaaa000000000000", source: junk).start.status, "403 Forbidden")
-    check("pair junk: the other Mac may still mistype once", pairOverRoutes(routes, code: "246811", device: device).error == "Wrong code. 1 try left.")
+    check("pair junk: the other Mac still has its own three tries", pairOverRoutes(routes, code: "246811", device: device).error == "Wrong code. 2 tries left.")
     check("pair junk: and then pairs", paired(pairOverRoutes(routes, code: "246810", device: device)))
 
     _ = desk.issue()
     for i in 0..<PairingCodes.maxWrongGuesses { _ = pairOverRoutes(routes, code: "111111", device: device, source: "10.0.1.\(i)") }
-    expect("pair junk: five wrong codes from anywhere still end the code", desk.state(), .locked)
+    expect("pair junk: thirty wrong codes from anywhere still end the code", desk.state(), .locked)
 
     _ = desk.issue()
     let share = PairExchange.begin(code: "111111", device: device)?.share ?? ""
@@ -209,6 +210,12 @@ private func pairingJunkTests(_ routes: WebRoutes, _ desk: PairingDesk, device: 
         for _ in 0..<5 { _ = routes.respond(to: rawGet("/pair/finish?device=\(device)&tag=00"), source: junk) }
     })
     check("pair junk: starts and wrong tags from elsewhere don't disturb a pairing under way", paired(interrupted))
+
+    _ = desk.issue()
+    func begin(_ i: Int) { _ = routes.respond(to: rawGet("/pair/start?device=\(device)&v=\(share)"), source: "10.0.1.\(i)") }
+    begin(0)
+    let crowded = pairOverRoutes(routes, code: "246810", device: device, between: { (1..<PairingDesk.maxPending).forEach(begin) })
+    check("pair junk: one pairing too many drops only the oldest one begun", paired(crowded))
 
     _ = desk.issue()
     check("pair: a Mac whose address changes between the two steps still pairs",

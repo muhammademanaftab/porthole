@@ -75,9 +75,9 @@ public struct PairingCodes: Sendable {
 
     public static let lifetime: TimeInterval = 120
     public static let maxWrongTries = 3
-    public static let maxWrongGuesses = 5
+    public static let maxWrongGuesses = 30
     public static let requestWindow: TimeInterval = 600
-    public static let maxRequests = 6
+    public static let maxRequests = 30
     public static let maxRequestsPerSource = 3
 
     public enum RequestOutcome: Equatable, Sendable { case issued(String), same(String), busy(seconds: Int), throttled, paused(seconds: Int) }
@@ -283,7 +283,7 @@ public final class PairingDesk: @unchecked Sendable {
     public enum Start { case share(String), refused(PairingCodes.Outcome), invalid }
 
     public static let maxPending = 8
-    private var pending: [String: (device: String, key: SymmetricKey, code: String)] = [:]
+    private var pending: [(source: String, device: String, key: SymmetricKey, code: String)] = []
 
     public func start(device: String, viewerShare: String, source: String) -> Start {
         lock.lock(); defer { lock.unlock() }
@@ -291,16 +291,17 @@ public final class PairingDesk: @unchecked Sendable {
         guard let code else { return .refused(refusal ?? .noCode) }
         guard let half = PairExchange.begin(code: code, device: device),
               let key = PairExchange.key(half, peer: viewerShare, device: device, viewerShare: viewerShare, hostShare: half.share) else { return .invalid }
-        if pending[source] == nil, pending.count >= Self.maxPending { pending.removeAll() }
-        pending[source] = (device, key, code)
+        pending.removeAll { $0.source == source }
+        if pending.count >= Self.maxPending { pending.removeFirst() }
+        pending.append((source, device, key, code))
         return .share(half.share)
     }
 
     public func finish(device: String, tag: String, source: String) -> (outcome: PairingCodes.Outcome, key: SymmetricKey?) {
         lock.lock(); defer { lock.unlock() }
-        let begun = pending.values.filter { $0.device == device }
+        let begun = pending.filter { $0.device == device }
         guard !begun.isEmpty else { return (.noCode, nil) }
-        pending[source] = nil
+        pending.removeAll { $0.source == source }
         let (code, refusal) = codes.offer(device: device, source: source, now: clock())
         guard let code else { return (refusal ?? .noCode, nil) }
         let current = begun.filter { $0.code == code }

@@ -565,10 +565,9 @@ private func budgetTests() {
     defer { try? FileManager.default.removeItem(at: dir) }
     let file = dir.appendingPathComponent("pairing-budget.json")
     let desk = PairingDesk(clock: { t0 }, random: { 5 }, budgetFile: file)
-    for who in [viewerA, viewerB] {
-        _ = desk.request(from: PairRequester(id: who, name: "x"))
-        desk.lockWithWrongGuesses(device: who)
-    }
+    _ = desk.request(from: PairRequester(id: viewerA, name: "x"))
+    desk.guessWrong(device: viewerA)
+    desk.cancel()
     expect("budget file: written 0600", mode(file), 0o600)
     let restarted = PairingDesk(clock: { t0.addingTimeInterval(10) }, random: { 5 }, budgetFile: file)
     expect("budget file: a restarted host still refuses remote requests",
@@ -652,10 +651,10 @@ private func passwordLimitTests() {
     now = t0.addingTimeInterval(2)
     for i in 0..<(PasswordThrottle.maxSources - 2) { fail(full, dottedQuad(0x0A01_0000 + UInt32(i)), times: 1) }
     expect("password limit: a full table still knows its oldest source", full.secondsPaused("10.9.0.1"), 58)
+    full.failed("10.9.0.3")
     expect("password limit: one more source drops the oldest", full.secondsPaused("10.9.0.1"), nil)
     fail(full, "10.9.0.2", times: 1)
     expect("password limit: and only that one", full.secondsPaused("10.9.0.2"), 60)
-    full.failed("10.9.0.3")
     fail(full, "10.9.0.4")
     expect("password limit: in a full table a source still has its own limit", [full.secondsPaused("10.9.0.4"), full.secondsPaused("10.9.0.5")], [60, nil])
 
@@ -692,11 +691,10 @@ private func passwordLimitTests() {
 
 private func pausedCodes(_ t0: Date) -> PairingCodes {
     var codes = PairingCodes()
-    let ids = ["1111111111111111", "2222222222222222", "3333333333333333"]
-    for id in ids.prefix(2) {
-        _ = codes.request(from: PairRequester(id: id, name: "x"), now: t0, random: { 424_242 })
-        codes.lockWithWrongGuesses(device: id, now: t0)
-    }
+    let id = "1111111111111111"
+    _ = codes.request(from: PairRequester(id: id, name: "x"), now: t0, random: { 424_242 })
+    codes.guessWrong(device: id, now: t0)
+    codes.cancel()
     return codes
 }
 
@@ -707,7 +705,7 @@ private func lockoutTests() {
 
     var attacked = pausedCodes(t0)
     expect("lockout: ten wrong guesses pause remote requests", attacked.request(from: a, now: t0, random: { 1 }), .paused(seconds: 60))
-    expect("lockout: a paused request issues no code", attacked.state(now: t0), .locked)
+    expect("lockout: a paused request issues no code", attacked.state(now: t0), .idle)
     expect("lockout: the owner's menu code is issued while paused", attacked.issue(now: t0, random: { 777_000 }), "777000")
     expect("lockout: the owner's code clears the pause", attacked.budget.secondsPaused(now: t0), nil)
     expect("lockout: the owner's code clears the strikes", attacked.budget.strikes, 0)
@@ -716,7 +714,7 @@ private func lockoutTests() {
 
     var hammered = pausedCodes(t0)
     _ = hammered.issue(now: t0, random: { 555_000 })
-    for i in 0..<4 { _ = hammered.redeem("000000", device: viewerB, source: "10.0.1.\(i)", now: t0) }
+    for i in 0..<(PairingCodes.maxWrongGuesses - 1) { _ = hammered.redeem("000000", device: viewerB, source: "10.0.1.\(i)", now: t0) }
     hammered.budget.pausedUntil = t0.addingTimeInterval(86_400)
     expect("lockout: an owner code is never refused by the pause", hammered.redeem("555000", device: viewerA, now: t0), .accepted)
 
@@ -763,6 +761,31 @@ private func lockoutTests() {
     expect("per-source limit: changing the device ID doesn't get more codes shown", popups, PairingCodes.maxRequestsPerSource)
     expect("per-source limit: and leaves room for another Mac", renamed.request(from: a, source: "10.0.0.5", now: t0.addingTimeInterval(41), random: { 9 }), .issued("000009"))
 
+    var crowd = PairingCodes()
+    var shown = 0
+    for i in 0..<2_000 {
+        let from = PairRequester(id: String(format: "%016x", i), name: "Mac \(i)")
+        if case .issued = crowd.request(from: from, source: "2001:db8::\(String(i, radix: 16))", now: t0.addingTimeInterval(Double(i) * 0.2), random: { 7 }) { shown += 1 }
+        crowd.cancel()
+    }
+    expect("request limit: two thousand addresses together get at most 30 codes shown in 10 minutes", shown, 30)
+    expect("request limit: the owner's menu code still works then", crowd.issue(now: t0.addingTimeInterval(401), random: { 5 }), "000005")
+    crowd.cancel()
+    var open = PairingCodes()
+    let left = (0..<600).filter { i in
+        if case .issued = open.request(from: PairRequester(id: String(format: "%016x", i), name: "x"), source: "10.2.0.\(i)", now: t0.addingTimeInterval(Double(i)), random: { 7 }) { return true }
+        return false
+    }
+    expect("request limit: while a code is showing no other request replaces it", left, [0, 120, 240, 360, 480])
+    var neighbour = PairingCodes()
+    for source in ["10.0.0.66", "fe80::66%en0"] {
+        for i in 0..<5 {
+            _ = neighbour.request(from: PairRequester(id: String(format: "%016x", i), name: "x"), source: source, now: t0, random: { 7 })
+            neighbour.cancel()
+        }
+    }
+    expect("request limit: one computer using both its addresses doesn't stop another Mac", neighbour.request(from: a, source: "10.0.0.5", now: t0, random: { 9 }), .issued("000009"))
+
     let keys = AccessToken(apiKey: "key", apiSecret: "secret")
     let dir = tempDir()
     defer { try? FileManager.default.removeItem(at: dir) }
@@ -779,10 +802,9 @@ private func lockoutTests() {
     check("pair route: another Mac's guess is refused", foreign.start.status == "403 Forbidden" && foreign.reply == nil)
     expect("pair route: another Mac's guess leaves the budget alone", desk.budget, before)
     desk.cancel()
-    for who in ["1111111111111111", "2222222222222222"] {
-        _ = desk.request(from: PairRequester(id: who, name: "x"))
-        desk.lockWithWrongGuesses(device: who)
-    }
+    _ = desk.request(from: PairRequester(id: "1111111111111111", name: "x"))
+    desk.guessWrong(device: "1111111111111111")
+    desk.cancel()
     clock = t0.addingTimeInterval(1)
     let paused = routes.respond(to: get("/pair/request?device=\(viewerA)&name=A"))
     check("paused request route: 429 that names the way out", paused.status == "429 Too Many Requests"
