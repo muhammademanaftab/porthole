@@ -260,6 +260,7 @@ async function connect(pw) {
   room.on(LK.RoomEvent.Reconnected, () => {
     if (hostArrived(room.remoteParticipants.get('host')) || !hostP) return;
     setLink(null);
+    releaseHeld();
     if (phase === 'reconnecting') overlay(firstFrame ? null : 'opening');
   });
   room.on(LK.RoomEvent.ParticipantConnected, hostArrived);
@@ -309,6 +310,7 @@ function onData(payload, participant, kind, topic) {
   if (m.t === 'windows') { listed = true; gotList(m.list || []); }
   else if (m.t === 'opened' && m.win === winId && !opened && hostP) {
     opened = true;
+    releaseHeld();
     videoTrack = m.track; audioTrack = PC.isAudioTrack(m.audio) ? m.audio : null;
     for (const pub of hostP.trackPublications.values()) takeTrack(pub);
   }
@@ -659,7 +661,7 @@ video.addEventListener('wheel', e => {
 
 const heldKeys = new Set();
 function releaseHeld() {
-  if (!hostP) return;
+  if (!hostP || !opened || !live()) return;
   for (const o of pointer.release()) send(o.msg, o.reliable);
   for (const m of PC.releaseKeys(winId, heldKeys)) send(m);
 }
