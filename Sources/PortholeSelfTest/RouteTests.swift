@@ -278,6 +278,27 @@ func hostSearchTests() {
     expect("host search: a saved address that can't prove itself is not used", literal.search(plan("10.0.1.52")), .unproven("Mini"))
     expect("host search: a literal isn't looked up", [literal.used, literal.resolved], [[], []])
 
+    for saved in ["203.0.113.9", "home.example.com", "203.0.113.9:9000"] {
+        let router = FakeNetwork()
+        router.names = ["home.example.com": ["203.0.113.9"]]
+        router.impostors = ["203.0.113.9", "203.0.113.9:9000"]
+        expect("host search: a public address that can't prove itself (\(saved)) is taken for a forwarded one", router.search(plan(saved)), .forwarded("Mini"))
+        expect("host search: and isn't used (\(saved))", router.used, [])
+    }
+    let mixed = FakeNetwork()
+    mixed.impostors = ["10.0.1.52", "203.0.113.9"]
+    expect("host search: a local address that answers without a proof says more than a public one",
+           mixed.search(plan("203.0.113.9", local: [LocalSighting(address: "10.0.1.52", id: routeHostID)])), .unproven("Mini"))
+    let publicV6 = FakeNetwork()
+    publicV6.impostors = ["[2001:db8::52]"]
+    expect("host search: a public IPv6 address isn't forwarded, so pairing again can help", publicV6.search(plan("2001:db8::52")), .unproven("Mini"))
+    let own = FakeNetwork()
+    own.honest = ["203.0.113.9"]
+    expect("host search: a public address the host itself has works", own.search(plan("203.0.113.9")), nil)
+    let relayed = FakeNetwork()
+    relayed.failing = ["100.101.102.103": .unproven("Mini")]
+    expect("host search: a Tailscale address whose answer names another one is unproven", relayed.search(plan("100.101.102.103")), .unproven("Mini"))
+
     let fallback = FakeNetwork()
     fallback.impostors = ["10.0.1.52"]
     expect("host search: an impostor on this network doesn't block the saved Tailscale address",
@@ -306,13 +327,15 @@ func hostSearchTests() {
 }
 
 func connectFailureTests() {
-    let all: [ConnectFailure] = [.notFound("Mini"), .unreachable("Mini"), .unproven("Mini"), .noVideo("Mini"), .answered("Mini", 500)]
+    let all: [ConnectFailure] = [.notFound("Mini"), .unreachable("Mini"), .unproven("Mini"), .noVideo("Mini"), .answered("Mini", 500), .forwarded("Mini")]
     check("connect failure: every message names the Mac", all.allSatisfy { $0.localizedDescription.contains("Mini") })
     check("connect failure: unreachable uses the pairing wording", ConnectFailure.unreachable("Mini").localizedDescription.hasPrefix("Couldn't reach Mini. Is Porthole sharing on that Mac?"))
     check("connect failure: unproven says so", ConnectFailure.unproven("mini.local").localizedDescription.hasPrefix("mini.local couldn't prove it is the Mac you paired with."))
     expect("connect failure: only a refusal ends the retries", (all + [.badAddress("x:"), .refused("no"), .unpaired("no")]).map(\.isFinal),
-           [false, false, false, false, false, true, true, true])
+           [false, false, false, false, false, false, true, true, true])
     expect("connect failure: these two offer to pair again", (all + [.unpaired("no")]).filter(\.needsPairing), [.unproven("Mini"), .unpaired("no")])
+    let forwarded = ConnectFailure.forwarded("Mini").localizedDescription
+    check("connect failure: a forwarded address suggests Tailscale and not pairing", forwarded.contains("Tailscale") && forwarded.contains("forwards") && !forwarded.contains("pair again"))
     expect("token failure: a 403 from the host is a refusal", ConnectFailure(tokenReply: .refused("wrong"), status: 403, label: "Mini"), .refused("wrong"))
     expect("token failure: no longer paired", ConnectFailure(tokenReply: .unpaired("gone"), status: 403, label: "Mini"), .unpaired("gone"))
     expect("token failure: an answer that isn't sealed for us is unproven", ConnectFailure(tokenReply: .refused("x"), status: 200, label: "Mini"), .unproven("Mini"))

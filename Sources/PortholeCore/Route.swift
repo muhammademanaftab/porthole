@@ -85,6 +85,11 @@ func ipv4Scope(_ ip: UInt32) -> AddressScope {
     return .other
 }
 
+func isPublicIPv4(_ address: String) -> Bool {
+    guard let (host, _) = splitHostAddress(address), let ip = canonicalLiteral(host).flatMap(parseDottedQuad) else { return false }
+    return ipv4Scope(ip) == .other
+}
+
 public struct RouteCandidate: Equatable, Sendable {
     public var address: String
     public var scope: AddressScope
@@ -228,6 +233,7 @@ public enum ConnectFailure: LocalizedError, Equatable, Sendable {
     case notFound(String)
     case unreachable(String)
     case unproven(String)
+    case forwarded(String)
     case noVideo(String)
     case answered(String, Int)
     case paused(String)
@@ -258,6 +264,8 @@ public enum ConnectFailure: LocalizedError, Equatable, Sendable {
             return "Couldn't reach \(mac). Is Porthole sharing on that Mac? Check that it is awake and that both Macs are on the same network or on Tailscale."
         case .unproven(let mac):
             return "\(mac) couldn't prove it is the Mac you paired with. Either that Mac no longer has this pairing, or another machine is using its address. To pair again, choose Connect to Host… and type the code that Mac shows on its own screen."
+        case .forwarded(let mac):
+            return "\(mac) couldn't prove it is the Mac you paired with. Porthole doesn't support addresses that a router forwards to a Mac. Install Tailscale on both Macs and connect to that Mac's Tailscale address."
         case .noVideo(let mac):
             return "\(mac) answered, but the video connection didn't start. Restart Porthole on that Mac, and check that its firewall allows Porthole."
         case .answered(let mac, let status):
@@ -296,7 +304,8 @@ public enum HostSearch {
                                connect: @Sendable (RouteCandidate) async throws -> Void,
                                log: @Sendable (String) -> Void) async throws {
         var reason = ConnectFailure.notFound(label)
-        func note(_ failure: ConnectFailure) {
+        func note(_ found: ConnectFailure, at address: String) {
+            let failure = found == .unproven(label) && isPublicIPv4(address) ? .forwarded(label) : found
             if failure.weight >= reason.weight { reason = failure }
         }
         for candidate in plan {
@@ -306,7 +315,7 @@ public enum HostSearch {
             for target in RoutePlan.targets(for: candidate, literals: RoutePlan.literals(found)) {
                 if target.mustProve, case .unconfirmed(let hello) = await challenge(target) {
                     log("route: \(target.address) \(hello == nil ? "didn't answer" : "couldn't prove it is this host")")
-                    note(hello == nil ? .unreachable(label) : .unproven(label))
+                    note(hello == nil ? .unreachable(label) : .unproven(label), at: target.address)
                     continue
                 }
                 do {
@@ -315,7 +324,7 @@ public enum HostSearch {
                 } catch let failure as ConnectFailure {
                     if failure.isFinal { throw failure }
                     log("route: \(target.address) failed: \(failure.localizedDescription)")
-                    note(failure)
+                    note(failure, at: target.address)
                 }
             }
         }
