@@ -12,6 +12,7 @@ func guestGuardTests() {
     guestPointerTests()
     guestPaceTests()
     guestModifierTests()
+    guestPasteTests()
 }
 
 private func injectedTextTests() {
@@ -208,4 +209,30 @@ private func guestModifierTests() {
     expect("guest modifiers: a release can't add one that was never pressed", held.modifierFlags(code: cmd, down: false, asked: [.shift, .control], by: "g"), [.shift])
     held.release(.key(cmd), by: "g")
     expect("guest modifiers: the last release carries none", held.modifierFlags(code: shift, down: false, asked: [.shift], by: "g"), [])
+}
+
+private func guestPasteTests() {
+    let v: UInt16 = 9, insert: UInt16 = 114
+    let pastes: [(String, UInt16, String?, Modifiers)] = [
+        ("⌘V", v, "v", [.command]), ("⌘⇧V", v, "V", [.command, .shift]), ("⌘⌥⇧V", v, "v", [.command, .option, .shift]), ("⌘⌃V", v, "v", [.command, .control]),
+        ("⌃V", v, "v", [.control]), ("⇧Insert", insert, nil, [.shift]), ("⌘V where V sits on another key", 47, "v", [.command]), ("⌘V on an unreadable layout", v, nil, [.command]),
+    ]
+    for (name, code, character, mods) in pastes { check("guest paste: \(name) pastes", GuestKeys.isPaste(code: code, character: character, mods: mods)) }
+    let others: [(String, UInt16, String?, Modifiers)] = [
+        ("a typed v", v, "v", []), ("a capital V", v, "V", [.shift]), ("⌥V", v, "v", [.option]), ("⌘C", 8, "c", [.command]), ("Insert alone", insert, nil, []),
+    ]
+    for (name, code, character, mods) in others { check("guest paste: \(name) doesn't", !GuestKeys.isPaste(code: code, character: character, mods: mods)) }
+    check("guest paste: some key types c with Command on this Mac's layout", (0..<50).contains { GuestKeys.character(for: $0)?.lowercased() == "c" })
+
+    var clip = GuestClipboard()
+    check("guest clipboard: what the host copied can't be pasted by a guest", !clip.mayPaste("guest-a", changeCount: 5))
+    clip.received(from: "guest-a", changeCount: 6)
+    check("guest clipboard: a guest may paste its own text", clip.mayPaste("guest-a", changeCount: 6))
+    check("guest clipboard: and again", clip.mayPaste("guest-a", changeCount: 6))
+    check("guest clipboard: another guest may not", !clip.mayPaste("guest-b", changeCount: 6))
+    check("guest clipboard: nor the same guest once the host copied something", !clip.mayPaste("guest-a", changeCount: 7))
+    clip.received(from: "guest-a", changeCount: 8)
+    check("guest clipboard: until it sends its text again", clip.mayPaste("guest-a", changeCount: 8))
+    clip.received(from: "guest-b", changeCount: 9)
+    check("guest clipboard: the last guest to send text is the one who may paste", clip.mayPaste("guest-b", changeCount: 9) && !clip.mayPaste("guest-a", changeCount: 9))
 }

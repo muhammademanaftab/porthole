@@ -336,7 +336,7 @@ final class ShareWindowPanel: GuardedPanel {
             [Form.label("Link works for:"), expiry],
             [NSView(), make],
         ])
-        let intro = Form.note("Anyone with the link can watch in a browser, from this Wi-Fi or your tailnet, without the password. A link never pairs a Mac, never sees the clipboard and shows only what it shares. Revoke it any time in Shared Links….", width: 470)
+        let intro = Form.note("Anyone with the link can watch in a browser, from this Wi-Fi or your tailnet, without the password. A link never pairs a Mac and shows only what it shares. A guest with control is never sent what you copy and can't paste it with the usual paste keys, but a Paste command in the window's own menus still can. Revoke it any time in Shared Links….", width: 470)
         let root = NSStackView(views: [intro, grid, result])
         root.orientation = .vertical
         root.alignment = .leading

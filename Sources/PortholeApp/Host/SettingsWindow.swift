@@ -248,6 +248,11 @@ enum Form {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
     }
+
+    static func copySecret(_ s: String) {
+        copy(s)
+        NSPasteboard.general.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+    }
 }
 
 @MainActor
@@ -493,8 +498,8 @@ final class SharingPane: NSViewController {
     @objc private func pairNew() { trust.presentNewCode() }
     @objc private func showPaired() { trust.showPaired() }
     @objc private func toggleReveal() { revealed.toggle(); refresh() }
-    @objc private func copyLinkClicked() { Form.copy(link()) }
-    @objc private func copyPasswordClicked() { Form.copy(password()) }
+    @objc private func copyLinkClicked() { Form.copySecret(link()) }
+    @objc private func copyPasswordClicked() { Form.copySecret(password()) }
     @objc private func openScreenSettings() { HostSystemSettings.openScreenRecording() }
     @objc private func openAXSettings() { HostSystemSettings.openAccessibility() }
 }

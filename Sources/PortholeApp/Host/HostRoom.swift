@@ -17,6 +17,7 @@ final class HostRoom: NSObject, RoomDelegate {
     private var reconnecting = false
     private var clip = ClipboardSync(changeCount: NSPasteboard.general.changeCount)
     private var clipTimer: Timer?
+    private var guestClipboard = GuestClipboard()
     private var lockWarnedAt: [String: Date] = [:]
     private var prepared = false
     private var thumbTasks: [String: Task<Void, Never>] = [:]
@@ -69,6 +70,7 @@ final class HostRoom: NSObject, RoomDelegate {
         guard !prepared else { try await join(); return }
         prepared = true
         room.add(delegate: self)
+        input.guestMayPaste = { [weak self] who in self?.guestClipboard.mayPaste(who, changeCount: NSPasteboard.general.changeCount) ?? false }
         AppAudio.prepare()
         try await room.registerTextStreamHandler(for: clipboardTopic) { [weak self] reader, identity in
             let who = identity.stringValue
@@ -118,6 +120,7 @@ final class HostRoom: NSObject, RoomDelegate {
         pb.clearContents()
         pb.setString(text, forType: .string)
         clip.applied(changeCount: pb.changeCount)
+        guestClipboard.received(from: who, changeCount: pb.changeCount)
         Log.info("clipboard: received \(text.utf8.count) bytes from \(who)")
     }
 

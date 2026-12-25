@@ -7,6 +7,7 @@ final class InputInjector {
     private let source: CGEventSource? = PortholeEventTag.source()
     private var held = HeldInput()
     private var pace = GuestPace()
+    var guestMayPaste: (String) -> Bool = { _ in false }
     private var axWindows: [UInt32: AXUIElement] = [:]
     let textBatch = TextBatch.units()
     static let resizeTimeout: Float = 0.25
@@ -74,8 +75,13 @@ final class InputInjector {
         if m.t == .key, let code = m.code {
             if m.down == false { return held.isHeld(.key(code), by: who) }
             if Modifiers.flagKeyCodes.contains(code) { return Self.hasKeyboard(id, owner: live.pid) }
-            if GuestKeys.isSystemShortcut(code: code, mods: Modifiers(rawValue: m.mods ?? 0)) {
+            let mods = Modifiers(rawValue: m.mods ?? 0)
+            if GuestKeys.isSystemShortcut(code: code, mods: mods) {
                 Log.info("input: dropped a system shortcut from a share-link guest (key \(code))", .trust)
+                return false
+            }
+            if GuestKeys.isPaste(code: code, character: GuestKeys.character(for: code), mods: mods.union(held.modifiers())), !guestMayPaste(who) {
+                Log.info("input: dropped a paste from guest \(who); the clipboard doesn't hold its text", .trust)
                 return false
             }
         }

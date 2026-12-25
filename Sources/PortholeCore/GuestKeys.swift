@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 public enum GuestKeys {
     static let space: UInt16 = 49
@@ -10,6 +10,8 @@ public enum GuestKeys {
     static let systemKeys: Set<UInt16> = [160, 131, 130]
     static let q: UInt16 = 12
     static let d: UInt16 = 2
+    static let v: UInt16 = 9
+    static let insert: UInt16 = 114
 
     public static func isSystemShortcut(code: UInt16, mods: Modifiers) -> Bool {
         if systemKeys.contains(code) { return true }
@@ -27,9 +29,35 @@ public enum GuestKeys {
         return false
     }
 
+    public static func isPaste(code: UInt16, character: String?, mods: Modifiers) -> Bool {
+        if code == insert { return mods.contains(.shift) }
+        guard mods.contains(.command) || mods.contains(.control) else { return false }
+        return code == v || character?.lowercased() == "v"
+    }
+
+    public static func character(for code: UInt16) -> String? {
+        CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true).flatMap(NSEvent.init(cgEvent:))?.characters(byApplyingModifiers: .command)
+    }
+
     public static func mayType(frontmostPID: Int32?, focusedWindow: UInt32?, focusedElementPID: Int32?, window: UInt32, owner: Int32) -> Bool {
         guard frontmostPID == owner, focusedWindow == window else { return false }
         if let focusedElementPID, focusedElementPID != owner { return false }
         return true
+    }
+}
+
+public struct GuestClipboard: Equatable, Sendable {
+    private var from: String?
+    private var changeCount = 0
+
+    public init() {}
+
+    public mutating func received(from who: String, changeCount: Int) {
+        from = who
+        self.changeCount = changeCount
+    }
+
+    public func mayPaste(_ who: String, changeCount: Int) -> Bool {
+        from == who && self.changeCount == changeCount
     }
 }

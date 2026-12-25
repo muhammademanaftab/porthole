@@ -144,8 +144,8 @@ final class HostApp: NSObject {
 
     func refresh() { onRefresh?() }
 
-    @objc func copyLink() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(browserLink, forType: .string) }
-    @objc func copyPassword() { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(config.password, forType: .string) }
+    @objc func copyLink() { Form.copySecret(browserLink) }
+    @objc func copyPassword() { Form.copySecret(config.password) }
     @objc func pairViewer() { trust.presentNewCode() }
     @objc func showPairedMacs() { trust.showPaired() }
     @objc func shareWindow() { guests.showShareWindow(picker: false) }
