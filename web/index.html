@@ -286,6 +286,7 @@ function onData(payload, participant, kind, topic) {
   else if (m.t === 'control') {
     const was = controlling;
     controlling = !!m.on; asking = false; showGuest();
+    if (!controlling) releaseHeld();
     if (m.msg) toast(m.msg, true);
     else if (controlling && !was) toast('You may type and click in this window now.');
     else if (!controlling && was) toast('Control was turned off. You can keep watching.', true);
@@ -600,23 +601,26 @@ function norm(e, clamp) {
 const video = $('video');
 const pointer = PC.createPointer(winId, isMac);
 video.addEventListener('contextmenu', e => e.preventDefault());
+function sendMouse(out, e) {
+  for (const o of out) send(o.msg, o.reliable);
+  if (out.some(o => o.msg.kind === 'down')) video.setPointerCapture(e.pointerId);
+}
 video.addEventListener('pointerdown', e => {
   unlockSound();
   if (!allowed()) { viewOnly(); return; }
-  const out = pointer.down(e, geom(), performance.now()); if (!out) return;
-  video.focus(); video.setPointerCapture(e.pointerId);
-  send(out.msg, out.reliable);
+  const out = pointer.down(e, geom(), performance.now()); if (!out.length) return;
+  video.focus();
+  sendMouse(out, e);
   e.preventDefault();
 });
-function pointerUp(e) {
-  if (!allowed()) return;
-  const out = pointer.up(e, geom()); if (out) send(out.msg, out.reliable);
-}
-video.addEventListener('pointerup', e => { pointerUp(e); if (e.pointerType === 'touch') toggleBar(); });
-video.addEventListener('pointercancel', pointerUp);
+video.addEventListener('pointerup', e => {
+  if (allowed()) sendMouse(pointer.up(e, geom()), e);
+  if (e.pointerType === 'touch') toggleBar();
+});
+video.addEventListener('pointercancel', e => sendMouse(pointer.lost(e), e));
+video.addEventListener('lostpointercapture', e => sendMouse(pointer.lost(e), e));
 video.addEventListener('pointermove', e => {
-  if (!allowed()) return;
-  const out = pointer.move(e, geom(), performance.now()); if (out) send(out.msg, out.reliable);
+  if (allowed()) sendMouse(pointer.move(e, geom(), performance.now()), e);
 });
 video.addEventListener('wheel', e => {
   if (!allowed()) return;
@@ -626,13 +630,17 @@ video.addEventListener('wheel', e => {
   e.preventDefault();
 }, { passive: false });
 
-const swallowedUp = new Set();
+const heldKeys = new Set();
+function releaseHeld() {
+  for (const o of pointer.release()) send(o.msg, o.reliable);
+  for (const m of PC.releaseKeys(winId, heldKeys)) send(m);
+}
 function onKey(e, down) {
   if (!winId || !room) return;
   if (down) unlockSound();
   if (!allowed()) { if (down && !e.repeat && !e.metaKey && !e.ctrlKey) viewOnly(); return; }
   if (down && !guest && PC.isCopyShortcut(e, isMac)) clip.copying();
-  const r = PC.keyMessages(e, down, isMac, winId, swallowedUp);
+  const r = PC.keyMessages(e, down, isMac, winId, heldKeys);
   if (r.prevent) e.preventDefault();
   for (const m of r.send) send(m);
 }
@@ -661,7 +669,9 @@ $('clip').addEventListener('click', e => {
   toast(ok ? 'Copied to this computer.' : 'Copy failed.');
   video.focus();
 });
-window.addEventListener('blur', () => clip.left());
+function pageLeft() { releaseHeld(); clip.left(); }
+window.addEventListener('blur', pageLeft);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pageLeft(); });
 window.addEventListener('paste', async e => {
   if (!winId || !allowed()) return;
   e.preventDefault();

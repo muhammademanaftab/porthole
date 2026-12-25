@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const core = require('../porthole-core.js');
-const { KEYS, mods, norm, btnOf, dragButton, countClick, shouldSendMove, scrollDelta, createPointer, keyMessages, retry,
+const { KEYS, mods, norm, btnOf, dragButton, countClick, shouldSendMove, scrollDelta, createPointer, keyMessages, releaseKeys, retry,
   RETRY, MOVE_INTERVAL, pickerStatus, windowLink, sizeLabel } = core;
 
 const kVK = {
@@ -127,13 +127,12 @@ test('btnOf ignores Back and Forward buttons instead of clicking', () => {
   assert.equal(btnOf({ button: -1 }), null);
 });
 
-test('dragButton reads the 1<<event.button mask: bit 4 (right) wins, then bit 2 (middle), else left', () => {
+test('dragButton reads the held buttons: right wins, then middle, then left', () => {
   assert.equal(dragButton(1), 0);
-  assert.equal(dragButton(4), 1);
-  assert.equal(dragButton(2), 2);
+  assert.equal(dragButton(2), 1);
+  assert.equal(dragButton(4), 2);
   assert.equal(dragButton(4 | 2 | 1), 1);
-  assert.equal(dragButton(2 | 1), 2);
-  assert.equal(dragButton(0), 0);
+  assert.equal(dragButton(4 | 1), 2);
 });
 
 test('countClick counts quick nearby presses as double and triple clicks', () => {
@@ -179,34 +178,36 @@ test('scrollDelta passes page-mode deltas through unscaled', () => {
 const geom = { rect: { left: 0, top: 0, width: 800, height: 600 }, vw: 1600, vh: 900 };
 const pev = (button, clientX, clientY, o = {}) => ev({ button, clientX, clientY, ...o });
 
+const kinds = (out) => out.map(o => [o.msg.kind, o.msg.btn]);
+
 test('pointer: press in the picture sends a reliable down with click count and mods', () => {
   const p = createPointer(7, true);
   const out = p.down(pev(0, 400, 300, { metaKey: true }), geom, 1000);
-  assert.deepEqual(out, { msg: { t: 'mouse', win: 7, kind: 'down', btn: 0, x: 0.5, y: 0.5, clicks: 1, mods: 8 }, reliable: true });
-  assert.equal(p.buttons, 1);
+  assert.deepEqual(out, [{ msg: { t: 'mouse', win: 7, kind: 'down', btn: 0, x: 0.5, y: 0.5, clicks: 1, mods: 8 }, reliable: true }]);
+  assert.equal(p.held, 1);
 });
 
 test('pointer: press on the letterbox bar or with Back/Forward is ignored and holds nothing', () => {
   const p = createPointer(7, true);
-  assert.equal(p.down(pev(0, 400, 50), geom, 1000), null);
-  assert.equal(p.down(pev(3, 400, 300), geom, 1000), null);
-  assert.equal(p.up(pev(3, 400, 300), geom), null);
-  assert.equal(p.buttons, 0);
+  assert.deepEqual(p.down(pev(0, 400, 50), geom, 1000), []);
+  assert.deepEqual(p.down(pev(3, 400, 300), geom, 1000), []);
+  assert.deepEqual(p.up(pev(3, 400, 300), geom), []);
+  assert.equal(p.held, 0);
 });
 
-test('pointer: release is skipped unless that button is held, and clamps outside the picture', () => {
+test('pointer: release is skipped unless a button is held, and clamps outside the picture', () => {
   const p = createPointer(7, true);
-  assert.equal(p.up(pev(2, 400, 300), geom), null);
+  assert.deepEqual(p.up(pev(2, 400, 300), geom), []);
   p.down(pev(2, 400, 300), geom, 1000);
   const out = p.up(pev(2, 900, 10), geom);
-  assert.deepEqual(out, { msg: { t: 'mouse', win: 7, kind: 'up', btn: 1, x: 1, y: 0, clicks: 1, mods: 0 }, reliable: true });
-  assert.equal(p.buttons, 0);
-  assert.equal(p.up(pev(2, 400, 300), geom), null);
+  assert.deepEqual(out, [{ msg: { t: 'mouse', win: 7, kind: 'up', btn: 1, x: 1, y: 0, clicks: 1, mods: 0 }, reliable: true }]);
+  assert.equal(p.held, 0);
+  assert.deepEqual(p.up(pev(2, 400, 300), geom), []);
 });
 
 test('pointer: hover moves are lossy, button 0, without clicks', () => {
   const p = createPointer(7, true);
-  const out = p.move(pev(0, 200, 187.5), geom, 1000);
+  const [out] = p.move(pev(-1, 200, 187.5), geom, 1000);
   assert.deepEqual(out, { msg: { t: 'mouse', win: 7, kind: 'move', btn: 0, x: 0.25, y: 0.25, mods: 0 }, reliable: false });
   assert.equal('clicks' in out.msg, false);
 });
@@ -214,22 +215,73 @@ test('pointer: hover moves are lossy, button 0, without clicks', () => {
 test('pointer: moves with a button held are reliable drags, clamped, using the held button', () => {
   const p = createPointer(7, true);
   p.down(pev(2, 400, 300), geom, 1000);
-  const out = p.move(pev(-1, 400, 5), geom, 2000);
-  assert.deepEqual(out, { msg: { t: 'mouse', win: 7, kind: 'drag', btn: 1, x: 0.5, y: 0, mods: 0 }, reliable: true });
+  const out = p.move(pev(-1, 400, 5, { buttons: 2 }), geom, 2000);
+  assert.deepEqual(out, [{ msg: { t: 'mouse', win: 7, kind: 'drag', btn: 1, x: 0.5, y: 0, mods: 0 }, reliable: true }]);
 });
 
 test('pointer: moves closer than 16 ms are dropped, and hover off the picture sends nothing', () => {
   const p = createPointer(7, true);
-  assert.notEqual(p.move(pev(0, 400, 300), geom, 1000), null);
-  assert.equal(p.move(pev(0, 410, 300), geom, 1010), null);
-  assert.equal(p.move(pev(0, 400, 10), geom, 1100), null);
+  assert.equal(p.move(pev(-1, 400, 300), geom, 1000).length, 1);
+  assert.deepEqual(p.move(pev(-1, 410, 300), geom, 1010), []);
+  assert.deepEqual(p.move(pev(-1, 400, 10), geom, 1100), []);
 });
 
 test('pointer: a quick second press counts as a double click and the release reports it', () => {
   const p = createPointer(7, false);
   p.down(pev(0, 400, 300), geom, 1000); p.up(pev(0, 400, 300), geom);
-  assert.equal(p.down(pev(0, 401, 301), geom, 1200).msg.clicks, 2);
-  assert.equal(p.up(pev(0, 401, 301), geom).msg.clicks, 2);
+  assert.equal(p.down(pev(0, 401, 301), geom, 1200)[0].msg.clicks, 2);
+  assert.equal(p.up(pev(0, 401, 301), geom)[0].msg.clicks, 2);
+});
+
+test('pointer: a second button pressed and released while the first is held arrives as moves, and each is sent', () => {
+  const p = createPointer(7, true);
+  const sent = [
+    ...p.down(pev(0, 400, 300, { buttons: 1 }), geom, 1000),
+    ...p.move(pev(2, 400, 300, { buttons: 3 }), geom, 1001),
+    ...p.move(pev(0, 400, 300, { buttons: 2 }), geom, 1002),
+    ...p.move(pev(-1, 420, 300, { buttons: 2 }), geom, 1100),
+    ...p.up(pev(2, 420, 300, { buttons: 0 }), geom),
+    ...p.move(pev(-1, 440, 300, { buttons: 0 }), geom, 1200),
+  ];
+  assert.deepEqual(kinds(sent), [['down', 0], ['down', 1], ['up', 0], ['drag', 1], ['up', 1], ['move', 0]]);
+  assert.deepEqual(sent.map(o => o.msg.clicks), [1, 1, 1, undefined, 1, undefined]);
+});
+
+test('pointer: the last release lets go of every held button, and a move with no button down does too', () => {
+  for (const end of [p => p.up(pev(2, 400, 300, { buttons: 0 }), geom), p => p.move(pev(-1, 400, 300, { buttons: 0 }), geom, 1001)]) {
+    const p = createPointer(7, true);
+    p.down(pev(0, 400, 300, { buttons: 1 }), geom, 1000);
+    p.move(pev(2, 400, 300, { buttons: 3 }), geom, 1000);
+    assert.deepEqual(kinds(end(p)), [['up', 0], ['up', 1]]);
+    assert.equal(p.held, 0);
+  }
+});
+
+test('pointer: a lost pointer releases at the last place that was sent', () => {
+  const p = createPointer(7, true);
+  p.down(pev(0, 400, 300, { pointerId: 5, buttons: 1 }), geom, 1000);
+  p.move(pev(-1, 200, 187.5, { pointerId: 5, buttons: 1 }), geom, 2000);
+  assert.deepEqual(p.lost(pev(-1, 0, 0, { pointerId: 6 })), []);
+  assert.deepEqual(p.lost(pev(-1, 0, 0, { pointerId: 5 })), [{ msg: { t: 'mouse', win: 7, kind: 'up', btn: 0, x: 0.25, y: 0.25, clicks: 1, mods: 0 }, reliable: true }]);
+  assert.deepEqual(p.lost(pev(-1, 0, 0, { pointerId: 5 })), []);
+});
+
+test('pointer: release lets go of everything once', () => {
+  const p = createPointer(7, true);
+  assert.deepEqual(p.release(), []);
+  p.down(pev(1, 400, 300, { buttons: 4 }), geom, 1000);
+  assert.deepEqual(kinds(p.release()), [['up', 2]]);
+  assert.deepEqual(p.release(), []);
+  assert.deepEqual(kinds(p.move(pev(-1, 400, 300, { buttons: 4 }), geom, 2000)), [['move', 0]]);
+});
+
+test('pointer: a second finger takes over and the first one no longer counts', () => {
+  const p = createPointer(7, true);
+  p.down(pev(0, 400, 300, { pointerId: 1, buttons: 1 }), geom, 1000);
+  assert.deepEqual(kinds(p.down(pev(0, 200, 300, { pointerId: 2, buttons: 1 }), geom, 1100)), [['up', 0], ['down', 0]]);
+  assert.deepEqual(p.move(pev(-1, 410, 300, { pointerId: 1, buttons: 1 }), geom, 1200), []);
+  assert.deepEqual(p.up(pev(0, 410, 300, { pointerId: 1, buttons: 0 }), geom), []);
+  assert.deepEqual(kinds(p.up(pev(0, 200, 300, { pointerId: 2, buttons: 0 }), geom)), [['up', 0]]);
 });
 
 const key = (code, k, o = {}) => ev({ code, key: k, ...o });
@@ -241,7 +293,7 @@ test('keyMessages: plain letter sends one key message with its character', () =>
 });
 
 test('keyMessages: named keys omit s on the wire', () => {
-  const r = keyMessages(key('ArrowLeft', 'ArrowLeft'), false, true, 7, new Set());
+  const r = keyMessages(key('ArrowLeft', 'ArrowLeft'), false, true, 7, new Set(['ArrowLeft']));
   assert.equal(JSON.stringify(r.send[0]), '{"t":"key","win":7,"code":123,"down":false,"mods":0}');
 });
 
@@ -250,60 +302,78 @@ test('keyMessages: Option-composed unicode keeps the key code, character and opt
   assert.deepEqual(r.send, [{ t: 'key', win: 7, code: 14, down: true, mods: 4, s: 'é' }]);
 });
 
-test('keyMessages: Cmd shortcuts on a Mac send down and up at once and swallow the late keyup', () => {
-  const swallowed = new Set();
-  const down = keyMessages(key('KeyC', 'c', { metaKey: true }), true, true, 7, swallowed);
+test('keyMessages: Cmd shortcuts on a Mac send down and up at once and hold nothing', () => {
+  const held = new Set();
+  const down = keyMessages(key('KeyC', 'c', { metaKey: true }), true, true, 7, held);
   assert.deepEqual(down.send, [
     { t: 'key', win: 7, code: 8, down: true, mods: 8, s: 'c' },
     { t: 'key', win: 7, code: 8, down: false, mods: 8, s: 'c' },
   ]);
-  assert.ok(swallowed.has('KeyC'));
-  const up = keyMessages(key('KeyC', 'c'), false, true, 7, swallowed);
-  assert.deepEqual(up, { prevent: true, send: [] });
-  assert.equal(swallowed.size, 0);
-  const again = keyMessages(key('KeyC', 'c'), false, true, 7, swallowed);
-  assert.equal(again.send.length, 1);
+  assert.equal(held.size, 0);
+  assert.deepEqual(keyMessages(key('KeyC', 'c'), false, true, 7, held), { prevent: true, send: [] });
 });
 
-test('keyMessages: a Cmd shortcut whose keyup never came does not swallow the next plain keyup', () => {
-  const swallowed = new Set();
-  keyMessages(key('KeyC', 'c', { metaKey: true }), true, true, 7, swallowed);
-  const down = keyMessages(key('KeyC', 'c'), true, true, 7, swallowed);
-  assert.deepEqual(down.send.map(m => m.down), [true]);
-  const up = keyMessages(key('KeyC', 'c'), false, true, 7, swallowed);
-  assert.deepEqual(up.send.map(m => m.down), [false]);
+test('keyMessages: a key is released once, and only if its press was sent', () => {
+  const held = new Set();
+  assert.deepEqual(keyMessages(key('KeyC', 'c'), false, true, 7, held), { prevent: true, send: [] });
+  keyMessages(key('KeyC', 'c', { metaKey: true }), true, true, 7, held);
+  assert.deepEqual(keyMessages(key('KeyC', 'c'), true, true, 7, held).send.map(m => m.down), [true]);
+  assert.deepEqual(keyMessages(key('KeyC', 'c'), false, true, 7, held).send.map(m => m.down), [false]);
+  assert.deepEqual(keyMessages(key('KeyC', 'c'), false, true, 7, held).send, []);
 });
 
-test('keyMessages: auto-repeated Cmd+Z sends a down/up pair per repeat and swallows the one real keyup', () => {
-  const swallowed = new Set();
+test('keyMessages: letting go of Command on a Mac also releases keys whose own release the browser hides', () => {
+  const held = new Set();
+  keyMessages(key('KeyA', 'a'), true, true, 7, held);
+  keyMessages(key('ShiftLeft', 'Shift'), true, true, 7, held);
+  keyMessages(key('MetaLeft', 'Meta', { metaKey: true }), true, true, 7, held);
+  const up = keyMessages(key('MetaLeft', 'Meta'), false, true, 7, held);
+  assert.deepEqual(up.send.map(m => [m.code, m.down]), [[0, false], [55, false]]);
+  assert.deepEqual([...held], ['ShiftLeft']);
+});
+
+test('releaseKeys lets go of every held key, last pressed first', () => {
+  const held = new Set();
+  keyMessages(key('MetaLeft', 'Meta', { metaKey: true }), true, true, 7, held);
+  keyMessages(key('ShiftLeft', 'Shift', { shiftKey: true, metaKey: true }), true, true, 7, held);
+  keyMessages(key('KeyC', 'c', { metaKey: true }), true, true, 7, held);
+  assert.deepEqual(releaseKeys(7, held), [
+    { t: 'key', win: 7, code: 56, down: false, mods: 0 },
+    { t: 'key', win: 7, code: 55, down: false, mods: 0 },
+  ]);
+  assert.deepEqual(releaseKeys(7, held), []);
+});
+
+test('keyMessages: auto-repeated Cmd+Z sends a down/up pair per repeat and skips the one real keyup', () => {
+  const held = new Set();
   const sent = [];
-  for (const down of [true, true, false]) sent.push(...keyMessages(key('KeyZ', 'z', { metaKey: down }), down, true, 7, swallowed).send);
+  for (const down of [true, true, false]) sent.push(...keyMessages(key('KeyZ', 'z', { metaKey: down }), down, true, 7, held).send);
   assert.deepEqual(sent.map(m => [m.code, m.down]), [[6, true], [6, false], [6, true], [6, false]]);
-  assert.equal(swallowed.size, 0);
+  assert.equal(held.size, 0);
 });
 
 test('keyMessages: modifier keys pressed while Cmd is held are not doubled', () => {
   for (const code of ['MetaLeft', 'MetaRight', 'ShiftLeft', 'ShiftRight', 'AltLeft', 'AltRight', 'ControlLeft', 'ControlRight', 'CapsLock']) {
-    const swallowed = new Set();
-    const r = keyMessages(key(code, 'Shift', { metaKey: true }), true, true, 7, swallowed);
+    const held = new Set();
+    const r = keyMessages(key(code, 'Shift', { metaKey: true }), true, true, 7, held);
     assert.equal(r.send.length, 1, code);
     assert.equal(r.send[0].down, true, code);
-    assert.equal(swallowed.size, 0, code);
+    assert.deepEqual([...held], [code]);
   }
 });
 
 test('keyMessages: Ctrl+C on Windows is one key message with the Command bit', () => {
-  const swallowed = new Set();
-  const r = keyMessages(key('KeyC', 'c', { ctrlKey: true }), true, false, 7, swallowed);
+  const held = new Set();
+  const r = keyMessages(key('KeyC', 'c', { ctrlKey: true }), true, false, 7, held);
   assert.deepEqual(r.send, [{ t: 'key', win: 7, code: 8, down: true, mods: 8, s: 'c' }]);
-  assert.equal(swallowed.size, 0);
+  assert.deepEqual([...held], ['KeyC']);
 });
 
 test('keyMessages: the Windows key plus a letter is not doubled off a Mac', () => {
-  const swallowed = new Set();
-  const r = keyMessages(key('KeyE', 'e', { metaKey: true }), true, false, 7, swallowed);
+  const held = new Set();
+  const r = keyMessages(key('KeyE', 'e', { metaKey: true }), true, false, 7, held);
   assert.deepEqual(r.send, [{ t: 'key', win: 7, code: 14, down: true, mods: 2, s: 'e' }]);
-  assert.equal(swallowed.size, 0);
+  assert.deepEqual([...held], ['KeyE']);
 });
 
 test('keyMessages: paste shortcut is left to the browser paste event', () => {
@@ -366,7 +436,7 @@ test('index.html loads porthole-core.js first, uses exactly the shared helpers a
   assert.ok(tag > 0);
   assert.ok(tag < html.indexOf('<script>'));
   const used = [...new Set([...html.matchAll(/\bPC\.(\w+)/g)].map(m => m[1]))].sort();
-  assert.deepEqual(used, ['CLIP_TOPIC', 'ICON_TOPIC', 'RETRY', 'THUMB_TOPIC', 'UNLOCK_ANSWER_MS', 'UNLOCK_HINT', 'UNLOCK_MAX', 'UNLOCK_NO_ANSWER', 'UNLOCK_WORKING', 'askButton', 'clientId', 'clipFits', 'createClipboard', 'createPointer', 'ensureRandomUUID', 'filterWindows', 'guestNotice', 'guestPickerLink', 'guestWindowLink', 'hostReachable', 'iconRequests', 'isAudioTrack', 'isCopyShortcut', 'isScreen', 'isScreenId', 'keyMessages', 'linkRefusal', 'mayInput', 'mayUnlock', 'mods', 'nextReconnectAttempt', 'norm', 'passwordInAddress', 'pasteKeys', 'pickerLink', 'pickerNotice', 'portalTitle', 'reconnectDelay', 'retry', 'scrollDelta', 'selectedRoute', 'sizeLabel', 'soundLabel', 'staleIds', 'statusLine', 'streamWindow', 'tokenPath', 'unlockMessage', 'unlockOutcome', 'windowLink']);
+  assert.deepEqual(used, ['CLIP_TOPIC', 'ICON_TOPIC', 'RETRY', 'THUMB_TOPIC', 'UNLOCK_ANSWER_MS', 'UNLOCK_HINT', 'UNLOCK_MAX', 'UNLOCK_NO_ANSWER', 'UNLOCK_WORKING', 'askButton', 'clientId', 'clipFits', 'createClipboard', 'createPointer', 'ensureRandomUUID', 'filterWindows', 'guestNotice', 'guestPickerLink', 'guestWindowLink', 'hostReachable', 'iconRequests', 'isAudioTrack', 'isCopyShortcut', 'isScreen', 'isScreenId', 'keyMessages', 'linkRefusal', 'mayInput', 'mayUnlock', 'mods', 'nextReconnectAttempt', 'norm', 'passwordInAddress', 'pasteKeys', 'pickerLink', 'pickerNotice', 'portalTitle', 'reconnectDelay', 'releaseKeys', 'retry', 'scrollDelta', 'selectedRoute', 'sizeLabel', 'soundLabel', 'staleIds', 'statusLine', 'streamWindow', 'tokenPath', 'unlockMessage', 'unlockOutcome', 'windowLink']);
   for (const name of used) assert.notEqual(core[name], undefined, name);
   for (const copy of ['function mods', 'KEYS =', 'deltaMode', 'Math.min(r.width', 'function retry', '&win=${', 'Math.round(w.w)', 'normalize(', '.every(t']) {
     assert.equal(html.includes(copy), false, copy);

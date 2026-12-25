@@ -33,7 +33,9 @@
 
   const btnOf = (e) => e.button === 0 ? 0 : e.button === 2 ? 1 : e.button === 1 ? 2 : null;
 
-  const dragButton = (buttons) => (buttons & 4) ? 1 : (buttons & 2) ? 2 : 0;
+  const bit = (btn) => 1 << btn;
+
+  const dragButton = (held) => [1, 2, 0].find(btn => held & bit(btn));
 
   function countClick(prev, now, x, y) {
     const near = Math.abs(x - prev.x) < 5 && Math.abs(y - prev.y) < 5;
@@ -49,56 +51,74 @@
   }
 
   function createPointer(winId, isMac) {
-    let buttons = 0, lastMove = 0, click = { t: 0, x: 0, y: 0, count: 0 };
+    let held = 0, owner = null, last = null, lastMove = 0;
+    const clicks = {};
     const at = (e, g, clamp) => norm(e.clientX, e.clientY, g.rect, g.vw, g.vh, clamp);
+    const mouse = (kind, btn, p, rest) => ({ msg: { t: 'mouse', win: winId, kind, btn, x: p.x, y: p.y, ...rest }, reliable: kind !== 'move' });
+    function press(e, g, now) {
+      const btn = btnOf(e);
+      const p = btn === null ? null : at(e, g, false);
+      if (!p) return [];
+      held |= bit(btn); owner = e.pointerId; last = p;
+      clicks[btn] = countClick(clicks[btn] || { t: 0, x: 0, y: 0, count: 0 }, now, e.clientX, e.clientY);
+      return [mouse('down', btn, p, { clicks: clicks[btn].count, mods: mods(e, isMac) })];
+    }
+    function letGo(which, p, m) {
+      held &= ~which;
+      return [0, 1, 2].filter(btn => which & bit(btn)).map(btn => mouse('up', btn, p, { clicks: clicks[btn].count, mods: m }));
+    }
     return {
-      get buttons() { return buttons; },
-      down(e, g, now) {
-        const btn = btnOf(e);
-        if (btn === null) return null;
-        const p = at(e, g, false);
-        if (!p) return null;
-        buttons |= 1 << e.button;
-        click = countClick(click, now, e.clientX, e.clientY);
-        return { msg: { t: 'mouse', win: winId, kind: 'down', btn, x: p.x, y: p.y, clicks: click.count, mods: mods(e, isMac) }, reliable: true };
-      },
-      up(e, g) {
-        const btn = btnOf(e);
-        if (btn === null || !(buttons & (1 << e.button))) return null;
-        const p = at(e, g, true);
-        buttons &= ~(1 << e.button);
-        return { msg: { t: 'mouse', win: winId, kind: 'up', btn, x: p.x, y: p.y, clicks: click.count, mods: mods(e, isMac) }, reliable: true };
-      },
+      get held() { return held; },
+      down(e, g, now) { return [...letGo(held, last, 0), ...press(e, g, now)]; },
+      up(e, g) { return held && e.pointerId === owner ? letGo(held, at(e, g, true), mods(e, isMac)) : []; },
       move(e, g, now) {
-        if (!shouldSendMove(now, lastMove)) return null;
+        if (held && e.pointerId !== owner) return [];
+        const btn = btnOf(e);
+        const pressed = btn !== null && e.buttons & bit(btn);
+        if (pressed && !(held & bit(btn))) return press(e, g, now);
+        const gone = !e.buttons ? held : btn !== null && !pressed ? held & bit(btn) : 0;
+        if (gone) return letGo(gone, at(e, g, true), mods(e, isMac));
+        if (!shouldSendMove(now, lastMove)) return [];
         lastMove = now;
-        const p = at(e, g, !!buttons);
-        if (!p) return null;
-        if (buttons) return { msg: { t: 'mouse', win: winId, kind: 'drag', btn: dragButton(buttons), x: p.x, y: p.y, mods: mods(e, isMac) }, reliable: true };
-        return { msg: { t: 'mouse', win: winId, kind: 'move', btn: 0, x: p.x, y: p.y, mods: mods(e, isMac) }, reliable: false };
+        const p = at(e, g, !!held);
+        if (!p) return [];
+        if (!held) return [mouse('move', 0, p, { mods: mods(e, isMac) })];
+        last = p;
+        return [mouse('drag', dragButton(held), p, { mods: mods(e, isMac) })];
       },
+      lost(e) { return held && e.pointerId === owner ? letGo(held, last, 0) : []; },
+      release() { return letGo(held, last, 0); },
     };
   }
 
   const isChar = (k) => [...k].length === 1;
 
-  function keyMessages(e, down, isMac, winId, swallowedUp) {
+  const keyUps = (codes, winId, held) => codes.map(code => {
+    held.delete(code);
+    return { t: 'key', win: winId, code: KEYS[code], down: false, mods: 0 };
+  });
+
+  const releaseKeys = (winId, held) => keyUps([...held].reverse(), winId, held);
+
+  function keyMessages(e, down, isMac, winId, held) {
     const shortcut = isMac ? e.metaKey : e.ctrlKey;
     if (shortcut && e.code === 'KeyV') return { prevent: false, send: [] };
     const code = KEYS[e.code];
     if (code === undefined) {
       return { prevent: true, send: (down && isChar(e.key)) ? [{ t: 'text', win: winId, s: e.key }] : [] };
     }
-    if (!down && swallowedUp.delete(e.code)) return { prevent: true, send: [] };
+    if (!down && !held.delete(e.code)) return { prevent: true, send: [] };
     const msg = { t: 'key', win: winId, code, down, mods: mods(e, isMac), s: isChar(e.key) ? e.key : undefined };
-    const out = [msg];
-    if (down && isMac && e.metaKey && !MODIFIER_CODES.has(e.code)) {
-      out.push({ ...msg, down: false });
-      swallowedUp.add(e.code);
-    } else if (down) {
-      swallowedUp.delete(e.code);
+    if (!down) {
+      const missed = isMac && e.code.startsWith('Meta') ? [...held].filter(c => !MODIFIER_CODES.has(c)) : [];
+      return { prevent: true, send: [...keyUps(missed, winId, held), msg] };
     }
-    return { prevent: true, send: out };
+    if (isMac && e.metaKey && !MODIFIER_CODES.has(e.code)) {
+      held.delete(e.code);
+      return { prevent: true, send: [msg, { ...msg, down: false }] };
+    }
+    held.add(e.code);
+    return { prevent: true, send: [msg] };
   }
 
   async function retry(fn, done, every, times, sleep = (ms) => new Promise(r => setTimeout(r, ms))) {
@@ -416,5 +436,5 @@
     return { kind, address: host, label: ROUTE_LABELS[kind], text: `${ROUTE_LABELS[kind]} (${host})` };
   }
 
-  return { addressScope, routeKind, sameIPv6Subnet, selectedRoute, ROUTE_LABELS, THUMB_TOPIC, ICON_TOPIC, LOCKED_LIST, filterWindows, pickerNotice, countLabel, statusLine, staleIds, portalTitle, streamWindow, iconRequests, isScreen, isScreenId, randomUUID, ensureRandomUUID, AUDIO_TRACK, isAudioTrack, soundLabel, CLIP_TOPIC, CLIP_MAX_BYTES, clipFits, pasteKeys, isCopyShortcut, createClipboard, KEYS, MODIFIER_CODES, MOVE_INTERVAL, PIXELS_PER_LINE, RETRY, mods, norm, btnOf, dragButton, countClick, shouldSendMove, scrollDelta, createPointer, keyMessages, retry, pickerStatus, windowLink, pickerLink, passwordInAddress, guestWindowLink, guestPickerLink, tokenPath, clientId, mayInput, askButton, guestNotice, linkRefusal, sizeLabel, reconnectDelay, RECONNECT_DELAYS, nextReconnectAttempt, STABLE_CONNECTION, hostReachable, LOCKED_CONTROL, UNLOCK_MAX, UNLOCK_WORKING, UNLOCK_HINT, UNLOCK_NO_ANSWER, UNLOCK_ANSWER_MS, isLockNotice, mayUnlock, unlockTypeable, unlockMessage, unlockOutcome };
+  return { addressScope, routeKind, sameIPv6Subnet, selectedRoute, ROUTE_LABELS, THUMB_TOPIC, ICON_TOPIC, LOCKED_LIST, filterWindows, pickerNotice, countLabel, statusLine, staleIds, portalTitle, streamWindow, iconRequests, isScreen, isScreenId, randomUUID, ensureRandomUUID, AUDIO_TRACK, isAudioTrack, soundLabel, CLIP_TOPIC, CLIP_MAX_BYTES, clipFits, pasteKeys, isCopyShortcut, createClipboard, KEYS, MODIFIER_CODES, MOVE_INTERVAL, PIXELS_PER_LINE, RETRY, mods, norm, btnOf, dragButton, countClick, shouldSendMove, scrollDelta, createPointer, keyMessages, releaseKeys, retry, pickerStatus, windowLink, pickerLink, passwordInAddress, guestWindowLink, guestPickerLink, tokenPath, clientId, mayInput, askButton, guestNotice, linkRefusal, sizeLabel, reconnectDelay, RECONNECT_DELAYS, nextReconnectAttempt, STABLE_CONNECTION, hostReachable, LOCKED_CONTROL, UNLOCK_MAX, UNLOCK_WORKING, UNLOCK_HINT, UNLOCK_NO_ANSWER, UNLOCK_ANSWER_MS, isLockNotice, mayUnlock, unlockTypeable, unlockMessage, unlockOutcome };
 });

@@ -50,7 +50,7 @@ test('an expired link is explained, a wrong password is not', () => {
 
 test('page gates every input path on mayInput', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-  for (const marker of ["video.addEventListener('pointerdown'", 'function pointerUp(e)', "video.addEventListener('pointermove'",
+  for (const marker of ["video.addEventListener('pointerdown'", "video.addEventListener('pointerup'", "video.addEventListener('pointermove'",
     "video.addEventListener('wheel'", 'function onKey(e, down)', "window.addEventListener('paste'", 'function fitToTab()']) {
     const at = html.indexOf(marker);
     assert.ok(at >= 0, marker);
