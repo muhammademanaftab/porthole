@@ -269,7 +269,7 @@ async function connect(pw) {
   room.on(LK.RoomEvent.TrackPublished, takeTrack);
   room.on(LK.RoomEvent.TrackSubscribed, trackArrived);
   room.on(LK.RoomEvent.TrackUnsubscribed, trackGone);
-  room.on(LK.RoomEvent.Disconnected, (reason) => scheduleReconnect(reason, Date.now() - connectedAt));
+  room.on(LK.RoomEvent.Disconnected, (reason) => { if (connectedAt) scheduleReconnect(reason, Date.now() - connectedAt); });
   await room.connect(url, token, { autoSubscribe: false });
   connectedAt = Date.now();
   for (let i = 0; i < 50 && !room.remoteParticipants.get('host'); i++) await new Promise(r => setTimeout(r, 100));
