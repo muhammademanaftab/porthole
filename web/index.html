@@ -257,19 +257,45 @@ async function connect(pw) {
   room.registerByteStreamHandler(PC.ICON_TOPIC, imageHandler(icons, 'image/png', iconArrived));
   room.on(LK.RoomEvent.AudioPlaybackStatusChanged, showSound);
   room.on(LK.RoomEvent.Reconnecting, () => { setLink('Reconnecting…'); if (winId) overlay('reconnecting'); });
-  room.on(LK.RoomEvent.Reconnected, () => { setLink(null); if (winId) overlay(firstFrame ? null : 'opening'); });
+  room.on(LK.RoomEvent.Reconnected, () => {
+    if (hostArrived(room.remoteParticipants.get('host')) || !hostP) return;
+    setLink(null);
+    if (phase === 'reconnecting') overlay(firstFrame ? null : 'opening');
+  });
+  room.on(LK.RoomEvent.ParticipantConnected, hostArrived);
+  room.on(LK.RoomEvent.ParticipantDisconnected, hostLeft);
+  room.on(LK.RoomEvent.TrackUnpublished, (pub, participant) => hostArrived(participant));
+  room.on(LK.RoomEvent.TrackPublished, takeTrack);
+  room.on(LK.RoomEvent.TrackSubscribed, trackArrived);
+  room.on(LK.RoomEvent.TrackUnsubscribed, trackGone);
   room.on(LK.RoomEvent.Disconnected, (reason) => scheduleReconnect(reason, Date.now() - connectedAt));
   await room.connect(url, token, { autoSubscribe: false });
   connectedAt = Date.now();
   for (let i = 0; i < 50 && !room.remoteParticipants.get('host'); i++) await new Promise(r => setTimeout(r, 100));
-  hostP = room.remoteParticipants.get('host');
+  hostArrived(room.remoteParticipants.get('host'));
   if (!hostP) {
     listError = 'Connected, but the host is not in the room. Is Porthole sharing on that Mac?';
     if (winId) overlay('failed', listError); else render();
-    return;
   }
+}
+
+const hostWatch = PC.createHostWatch();
+function hostArrived(p) {
+  if (!hostWatch.arrived(p)) return false;
+  hostP = p;
+  listError = null;
   setLink(null);
   if (winId) { openWindow(winId); send({ t: 'list' }); } else requestList();
+  return true;
+}
+
+function hostLeft(p) {
+  if (!hostWatch.left(p)) return;
+  hostP = null;
+  asking = false;
+  showGuest();
+  setLink('Reconnecting…');
+  if (winId) overlay('reconnecting');
 }
 
 function requestList() {
@@ -281,7 +307,11 @@ function onData(payload, participant, kind, topic) {
   if (topic !== 'porthole' || !participant || participant.identity !== 'host') return;
   const m = JSON.parse(new TextDecoder().decode(payload));
   if (m.t === 'windows') { listed = true; gotList(m.list || []); }
-  else if (m.t === 'opened' && m.win === winId && !opened) { opened = true; subscribe(m.track); if (PC.isAudioTrack(m.audio)) listen(m.audio); }
+  else if (m.t === 'opened' && m.win === winId && !opened && hostP) {
+    opened = true;
+    videoTrack = m.track; audioTrack = PC.isAudioTrack(m.audio) ? m.audio : null;
+    for (const pub of hostP.trackPublications.values()) takeTrack(pub);
+  }
   else if (m.t === 'closed' && m.win === winId) overlay('closed');
   else if (m.t === 'control') {
     const was = controlling;
@@ -456,29 +486,41 @@ function overlay(kind, why) {
 }
 $('oretry').addEventListener('click', () => location.reload());
 
+let openTimer;
 function openWindow(id) {
   $('picker').style.display = 'none';
   $('stage').style.display = 'block';
+  opened = false; firstFrame = false;
   overlay('opening');
   showBar(4000);
-  PC.retry(() => send({ t: 'open', win: id, sw: screen.width, sh: screen.height, ss: devicePixelRatio }), () => opened, PC.RETRY.open.every, PC.RETRY.open.times);
-  setTimeout(() => { if (!firstFrame && phase === 'opening') overlay('failed', 'No picture arrived from the host. It may be busy, asleep or locked.'); }, 20000);
+  const host = hostP;
+  PC.retry(() => send({ t: 'open', win: id, sw: screen.width, sh: screen.height, ss: devicePixelRatio }), () => opened || hostP !== host, PC.RETRY.open.every, PC.RETRY.open.times);
+  clearTimeout(openTimer);
+  openTimer = setTimeout(() => { if (!firstFrame && phase === 'opening') overlay('failed', 'No picture arrived from the host. It may be busy, asleep or locked.'); }, 20000);
 }
 
-function subscribe(trackName) {
-  const tryNow = () => {
-    const pub = [...hostP.trackPublications.values()].find(p => p.trackName === trackName);
-    if (!pub) return false;
-    pub.setSubscribed(true);
-    return true;
-  };
-  room.on(LK.RoomEvent.TrackSubscribed, (track, pub) => {
-    if (pub.trackName !== trackName) return;
-    track.attach($('video'));
-    $('video').focus();
+let videoTrack = null, audioTrack = null;
+function takeTrack(pub) {
+  if (pub.trackName === videoTrack || pub.trackName === audioTrack) pub.setSubscribed(true);
+}
+function trackArrived(track, pub) {
+  if (pub.trackName === videoTrack) {
+    track.attach(video);
+    video.focus();
     watchRoute(track);
-  });
-  if (!tryNow()) room.on(LK.RoomEvent.TrackPublished, () => tryNow());
+  } else if (pub.trackName === audioTrack) {
+    const el = track.attach();
+    el.muted = soundMuted;
+    audioEls.add(el);
+    document.body.appendChild(el);
+    showSound();
+  }
+}
+function trackGone(track) {
+  if (track.kind !== 'audio') return;
+  for (const el of audioEls) el.remove();
+  audioEls.clear();
+  showSound();
 }
 let routeTrack = null, routeTimer = null, routeText = '';
 async function routeReport(track) {
@@ -549,24 +591,6 @@ window.addEventListener('pointermove', e => { if (winId && e.clientY < 40) showB
 
 let soundMuted = false;
 const audioEls = new Set();
-function listen(trackName) {
-  const tryNow = (pub) => { if (pub && pub.trackName === trackName) pub.setSubscribed(true); };
-  room.on(LK.RoomEvent.TrackPublished, tryNow);
-  room.on(LK.RoomEvent.TrackSubscribed, (track, pub) => {
-    if (pub.trackName !== trackName) return;
-    const el = track.attach();
-    el.muted = soundMuted;
-    audioEls.add(el);
-    document.body.appendChild(el);
-    showSound();
-  });
-  room.on(LK.RoomEvent.TrackUnsubscribed, (track, pub) => {
-    if (pub.trackName !== trackName) return;
-    for (const el of track.detach()) { audioEls.delete(el); el.remove(); }
-    showSound();
-  });
-  for (const pub of hostP.trackPublications.values()) tryNow(pub);
-}
 function showSound() {
   const b = $('snd');
   b.style.display = audioEls.size ? 'inline-block' : 'none';
