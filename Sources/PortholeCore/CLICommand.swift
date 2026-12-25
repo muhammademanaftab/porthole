@@ -1,6 +1,7 @@
 import Foundation
 
-public let portholeVersion = "0.1.0"
+public let portholeVersion = "0.1.1"
+public let portholeBuild = "2"
 
 public func parseDuration(_ s: String) -> TimeInterval? {
     let t = s.trimmingCharacters(in: .whitespaces).lowercased()

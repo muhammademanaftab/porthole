@@ -8,6 +8,9 @@ LK=${LIVEKIT_SERVER:-$(command -v livekit-server || true)}
 if [ -z "$LK" ] || [ ! -x "$LK" ]; then echo "livekit-server not found: brew install livekit, or set LIVEKIT_SERVER to its path" >&2; exit 1; fi
 swift build ${SWIFT_JOBS:+-j "$SWIFT_JOBS"} -c "$CONFIG" --arch arm64
 BIN=.build/arm64-apple-macosx/$CONFIG
+version_of() { sed -n "s/^public let $1 = \"\(.*\)\"\$/\1/p" Sources/PortholeCore/CLICommand.swift; }
+VERSION=$(version_of portholeVersion)
+BUILD=$(version_of portholeBuild)
 rm -rf dist && mkdir -p dist
 
 make_app() {
@@ -30,8 +33,8 @@ make_app() {
   <key>CFBundleExecutable</key><string>$exe</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>CFBundleVersion</key><string>1</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><$agent/>
   <key>NSHighResolutionCapable</key><true/>

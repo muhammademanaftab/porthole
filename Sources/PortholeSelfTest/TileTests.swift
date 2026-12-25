@@ -101,6 +101,8 @@ func tileTests() {
     expect("tile: executable name falls back with the bundle", TileBundle.executableName(forApp: "..."), TileBundle.fallbackName)
     expect("tile: points at the generated icon", plist["CFBundleIconFile"] as? String, TileBundle.iconFile)
     expect("tile: is an application", plist["CFBundlePackageType"] as? String, "APPL")
+    expect("tile: carries Porthole's version", plist["CFBundleShortVersionString"] as? String, portholeVersion)
+    expect("tile: carries Porthole's build number", plist["CFBundleVersion"] as? String, portholeBuild)
     check("tile: is a regular app with a Dock tile", plist["LSUIElement"] == nil && plist["LSBackgroundOnly"] == nil)
     expect("tile: records the helper digest", plist[TileBundle.digestKey] as? String, "abc")
     let back = TileBundle.infoPlistData(forApp: "TextEdit", helperDigest: "abc")

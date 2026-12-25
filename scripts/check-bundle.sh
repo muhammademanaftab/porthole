@@ -8,6 +8,8 @@ failures=0
 pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1"; failures=$((failures + 1)); }
 expect() { if [ "$2" = "$3" ]; then pass "$1"; else fail "$1 (expected '$3', got '$2')"; fi }
+version_of() { sed -n "s/^public let $1 = \"\(.*\)\"\$/\1/p" Sources/PortholeCore/CLICommand.swift; }
+VERSION=$(version_of portholeVersion)
 plist() { plutil -extract "$2" raw -o - "$1/Contents/Info.plist" 2>/dev/null || echo "<missing>"; }
 
 if [ ! -d "$APP" ]; then echo "$APP not found; run scripts/bundle.sh first" >&2; exit 2; fi
@@ -16,6 +18,8 @@ expect "bundle name" "$(plist "$APP" CFBundleName)" "Porthole"
 expect "starts as a menu-bar app (LSUIElement true); the Dock icon comes with a viewer window" "$(plist "$APP" LSUIElement)" "true"
 expect "executable" "$(plist "$APP" CFBundleExecutable)" "porthole-host"
 expect "declares the _porthole._tcp Bonjour service" "$(plist "$APP" NSBonjourServices.0)" "_porthole._tcp"
+expect "carries the version in CLICommand.swift" "$(plist "$APP" CFBundleShortVersionString)" "$VERSION"
+expect "carries the build number in CLICommand.swift" "$(plist "$APP" CFBundleVersion)" "$(version_of portholeBuild)"
 expect "names its icon" "$(plist "$APP" CFBundleIconFile)" "AppIcon"
 if [ "$(head -c 4 "$APP/Contents/Resources/AppIcon.icns" 2>/dev/null)" = "icns" ]; then pass "bundles AppIcon.icns"; else fail "bundles AppIcon.icns"; fi
 if cmp -s "$APP/Contents/Resources/AppIcon.icns" assets/Porthole.icns; then pass "uses the Porthole icon"; else fail "uses the Porthole icon"; fi
@@ -77,7 +81,7 @@ for app in "$APP"; do
     fail "$(basename "$app") porthole links only system libraries"
   else pass "$(basename "$app") porthole links only system libraries"; fi
   version=$("$CLI" version 2>/dev/null | head -1)
-  if [[ "$version" == "porthole 0.1.0 "* ]]; then pass "$(basename "$app") porthole version runs"; else fail "$(basename "$app") porthole version runs ($version)"; fi
+  if [[ "$version" == "porthole $VERSION "* ]]; then pass "$(basename "$app") porthole version runs"; else fail "$(basename "$app") porthole version runs ($version)"; fi
   "$CLI" bogus >/dev/null 2>&1
   rc=$?
   expect "$(basename "$app") porthole refuses an unknown command" "$rc" "2"
