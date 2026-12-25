@@ -80,8 +80,6 @@ public enum HelloProof {
 
 public final class PasswordThrottle: @unchecked Sendable {
     public static let maxSources = 1024
-    static let forgetAfter: TimeInterval = 86_400
-    static let everyoneElse = "others"
     private let lock = NSLock()
     private var budgets: [String: (budget: GuessBudget, touched: Date)] = [:]
     private let clock: () -> Date
@@ -94,23 +92,22 @@ public final class PasswordThrottle: @unchecked Sendable {
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
         let saved = file.flatMap { try? Data(contentsOf: $0) }.flatMap { try? dec.decode([String: GuessBudget].self, from: $0) } ?? [:]
-        budgets = saved.mapValues { budget in
+        budgets = saved.filter { isIPLiteral($0.key) }.mapValues { budget in
             var b = budget
             b.pausedUntil = b.pausedUntil.map { min($0, now.addingTimeInterval(GuessBudget.longestPause)) }
-            return (b, b.pausedUntil ?? now)
+            return (b, min(b.pausedUntil ?? now, now))
         }
     }
 
     static func source(_ address: String) -> String {
-        guard let bytes = parseIPv6(bareHost(address)) else { return address }
-        return mappedIPv4(bytes).map(dottedQuad) ?? "\(hexString(Data(bytes[0..<8])))/64"
+        let zone = address.firstIndex(of: "%").map { address[$0...] } ?? ""
+        return canonicalLiteral(address).map { $0 + zone } ?? address
     }
 
-    private func key(_ address: String, now: Date) -> String {
-        let source = Self.source(address)
-        if budgets[source] != nil || budgets.count < Self.maxSources { return source }
-        budgets = budgets.filter { now < max($0.value.touched, $0.value.budget.pausedUntil ?? .distantPast).addingTimeInterval(Self.forgetAfter) }
-        return budgets.count < Self.maxSources ? source : Self.everyoneElse
+    private func makeRoom() {
+        while budgets.count >= Self.maxSources, let oldest = budgets.min(by: { $0.value.touched < $1.value.touched })?.key {
+            budgets[oldest] = nil
+        }
     }
 
     private func save() {
@@ -123,14 +120,14 @@ public final class PasswordThrottle: @unchecked Sendable {
 
     public func secondsPaused(_ address: String) -> Int? {
         lock.lock(); defer { lock.unlock() }
-        let now = clock()
-        return budgets[key(address, now: now)]?.budget.secondsPaused(now: now)
+        return budgets[Self.source(address)]?.budget.secondsPaused(now: clock())
     }
 
     public func failed(_ address: String) {
         lock.lock(); defer { lock.unlock() }
         let now = clock()
-        let source = key(address, now: now)
+        let source = Self.source(address)
+        if budgets[source] == nil { makeRoom() }
         var b = budgets[source]?.budget ?? GuessBudget()
         let pause = b.pausedUntil
         b.wrongGuess(now: now)
@@ -140,7 +137,7 @@ public final class PasswordThrottle: @unchecked Sendable {
 
     public func succeeded(_ address: String) {
         lock.lock(); defer { lock.unlock() }
-        let gone = budgets.removeValue(forKey: key(address, now: clock()))
+        let gone = budgets.removeValue(forKey: Self.source(address))
         if let gone, gone.budget.pauses > 0 { save() }
     }
 }

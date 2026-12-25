@@ -633,43 +633,43 @@ private func passwordLimitTests() {
     expect("password limit: a login or a few wrong passwords don't write to disk", inode(), written)
 
     let v6 = PasswordThrottle(clock: { now })
-    for i in 0..<GuessBudget.wrongPerPause { v6.failed("2001:db8:1:2::\(i + 1)") }
-    expect("password limit: one IPv6 /64 is one source", v6.secondsPaused("2001:db8:1:2:aaaa::9"), 60)
-    expect("password limit: another /64 is another source", v6.secondsPaused("2001:db8:1:3::1"), nil)
-    for i in 0..<GuessBudget.wrongPerPause { v6.failed("fe80::\(i + 1)%en0") }
-    expect("password limit: link-local addresses are one source, whatever the interface", v6.secondsPaused("fe80::99%en1"), 60)
+    fail(v6, "2001:db8:1:2::1")
+    expect("password limit: an IPv6 address is one source, however it is written", v6.secondsPaused("2001:DB8:1:2:0:0:0:1"), 60)
+    expect("password limit: its neighbours aren't paused", v6.secondsPaused("2001:db8:1:2::2"), nil)
+    fail(v6, "fe80::1%en0")
+    expect("password limit: a link-local address is paused", v6.secondsPaused("fe80::1%en0"), 60)
+    expect("password limit: but not another one on that network, or the same one on another network",
+           [v6.secondsPaused("fe80::2%en0"), v6.secondsPaused("fe80::1%en1")], [nil, nil])
     fail(v6, "::ffff:10.0.0.5")
     expect("password limit: an IPv4-mapped address is its IPv4 address", v6.secondsPaused("10.0.0.5"), 60)
     expect("password limit: other IPv4-mapped addresses are unaffected", v6.secondsPaused("::ffff:10.0.0.6"), nil)
 
     now = t0
-    let full = PasswordThrottle(clock: { now }, file: file)
-    for i in 0..<PasswordThrottle.maxSources { fail(full, dottedQuad(0x0A01_0000 + UInt32(i)), times: 1) }
+    let full = PasswordThrottle(clock: { now })
     fail(full, "10.9.0.1")
-    expect("password limit: with the table full, new sources share one limit", full.secondsPaused("10.9.0.2"), 60)
-    expect("password limit: sources already known keep their own", full.secondsPaused("10.1.0.0"), nil)
-    fail(full, "10.1.0.0", times: 9)
-    expect("password limit: a flood of sources doesn't make the host forget strikes", full.secondsPaused("10.1.0.0"), 60)
-    now = t0.addingTimeInterval(61)
-    now = t0.addingTimeInterval(3 * 86_400)
-    expect("password limit: a day after the last pause the table is free again", full.secondsPaused("10.9.0.2"), nil)
+    now = t0.addingTimeInterval(1)
+    fail(full, "10.9.0.2", times: 9)
+    now = t0.addingTimeInterval(2)
+    for i in 0..<(PasswordThrottle.maxSources - 2) { fail(full, dottedQuad(0x0A01_0000 + UInt32(i)), times: 1) }
+    expect("password limit: a full table still knows its oldest source", full.secondsPaused("10.9.0.1"), 58)
+    expect("password limit: one more source drops the oldest", full.secondsPaused("10.9.0.1"), nil)
+    fail(full, "10.9.0.2", times: 1)
+    expect("password limit: and only that one", full.secondsPaused("10.9.0.2"), 60)
     full.failed("10.9.0.3")
     fail(full, "10.9.0.4")
-    expect("password limit: and new sources have their own limit again", full.secondsPaused("10.9.0.3"), nil)
+    expect("password limit: in a full table a source still has its own limit", [full.secondsPaused("10.9.0.4"), full.secondsPaused("10.9.0.5")], [60, nil])
 
     var paused = GuessBudget()
     for _ in 0..<GuessBudget.wrongPerPause { paused.wrongGuess(now: now) }
     let one = String(decoding: paused.encoded, as: UTF8.self)
-    let many = (0..<PasswordThrottle.maxSources).map { "\"\(String(format: "%016x", $0))/64\":\(one)" }.joined(separator: ",")
-    try? Data("{\(many)}".utf8).write(to: file)
+    let many = (0..<PasswordThrottle.maxSources + 500).map { "\"\(dottedQuad(0x0A01_0000 + UInt32($0)))\":\(one)" }.joined(separator: ",")
+    try? Data("{\"others\":\(one),\"20010db800010002/64\":\(one),\(many)}".utf8).write(to: file)
     let flooded = PasswordThrottle(clock: { now }, file: file)
-    for i in 0..<300 {
-        let source = "2001:db8:\(String(i, radix: 16))::1"
-        for _ in 0..<GuessBudget.wrongPerPause where flooded.secondsPaused(source) == nil { flooded.failed(source) }
-    }
-    let stored = (try? Data(contentsOf: file)) ?? Data()
-    expect("password limit: a flood of new sources adds one entry to a full file", json(stored)?.count, PasswordThrottle.maxSources + 1)
-    check("password limit: a full file stays small (\(stored.count) bytes)", stored.count < 200_000)
+    for i in 0..<300 { fail(flooded, "2001:db8:1:2:3:4:5:\(String(i, radix: 16))") }
+    let stored = json((try? Data(contentsOf: file)) ?? Data())
+    check("password limit: a flood of sources never grows the file past \(PasswordThrottle.maxSources) entries", (stored?.count ?? .max) <= PasswordThrottle.maxSources)
+    check("password limit: entries that aren't addresses are dropped", stored?["others"] == nil && stored?["20010db800010002/64"] == nil)
+    expect("password limit: the flooded file is still 0600", mode(file), 0o600)
 
     let hostile = ["", "x", "[]", "{\"10.0.0.9\":{}}", String(repeating: "[", count: 100_000),
                    #"{"10.0.0.9":{"strikes":-9223372036854775808,"pauses":-9223372036854775808}}"#,
