@@ -30,6 +30,7 @@ final class HostApp: NSObject {
     func start(environment env: [String: String]) {
         guard !started else { return }
         started = true
+        HostSignals.cleanUp = { [weak self] in self?.handBack() }
         let previous = HostFiles.readMarker()
         HostFiles.clearMarker()
         Log.info("host started version=\(LocalStatus.version) launchedBy=\(env[WatchdogReason.envKey] == nil ? "user" : "watchdog") previousExit=\(previous?.rawValue ?? "none")", .host)
@@ -163,34 +164,47 @@ final class HostApp: NSObject {
         guard !isGallery, started else { NSApp.terminate(nil); return }
         HostFiles.writeMarker(marker)
         Log.info("quitting (\(marker.rawValue))", .host)
-        liftCurtain()
-        host.stage.release()
+        handBack()
         server.stop()
         NSApp.terminate(nil)
+    }
+
+    private func handBack() {
+        liftCurtain()
+        host.input.releaseHeld()
+        host.stage.release()
     }
 
     func willTerminate() {
         guard !isGallery, started else { return }
         HostFiles.writeMarker(.session, unlessPresent: true)
         Log.info("terminating (\(HostFiles.readMarker()?.rawValue ?? ExitMarker.session.rawValue))", .host)
-        liftCurtain()
-        host.stage.release()
+        handBack()
         Log.flush()
     }
 }
 
 enum HostSignals {
     nonisolated(unsafe) static var sources: [DispatchSourceSignal] = []
+    nonisolated(unsafe) static var cleanUp: (@MainActor () -> Void)?
+    static let longestCleanUp: TimeInterval = 2
 
     static func install() {
         sources = [(SIGTERM, "SIGTERM"), (SIGINT, "SIGINT")].map { number, name in
             signal(number, SIG_IGN)
-            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .global(qos: .userInitiated))
             source.setEventHandler {
+                DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + longestCleanUp) {
+                    LiveKitServer.shared?.stop()
+                    _exit(0)
+                }
                 Log.signalled(name)
-                LiveKitServer.shared?.stop()
-                Log.flush()
-                exit(0)
+                DispatchQueue.main.async {
+                    LiveKitServer.shared?.stop()
+                    MainActor.assumeIsolated { cleanUp?() }
+                    Log.flush()
+                    exit(0)
+                }
             }
             source.resume()
             return source

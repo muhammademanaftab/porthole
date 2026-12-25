@@ -7,7 +7,7 @@ final class Stage {
     private var display: CGVirtualDisplay?
     private(set) var displayID: CGDirectDisplayID?
     var matched: [CGDirectDisplayID] = []
-    private var parked: [UInt32: (pid: pid_t, home: CGPoint)] = [:]
+    private var parked: [UInt32: (pid: pid_t, home: CGPoint, size: CGSize?)] = [:]
     private var nextSlot = 0
     private var emptySince: Date?
     private var idleTimer: Timer?
@@ -174,10 +174,11 @@ final class Stage {
         guard let stage = bounds, parked[id] == nil, let live = LiveWindow.lookup(id),
               let w = AXWindows.window(id: id, pid: live.pid), let home = AXWindows.position(w) else { return }
         if stage.intersects(live.bounds) { return }
+        let size = AXWindows.size(w)
         let target = StageLayout.slot(nextSlot, stage: stage, window: live.bounds.size)
         nextSlot += 1
         guard AXWindows.setPosition(w, target) else { Log.info("stage: could not move window \(id)", .stage); return }
-        parked[id] = (live.pid, home)
+        parked[id] = (live.pid, home, size)
         for _ in 0..<20 {
             if let now = LiveWindow.lookup(id), stage.intersects(now.bounds), now.scale >= 2 { break }
             try? await Task.sleep(nanoseconds: 50_000_000)
@@ -187,9 +188,17 @@ final class Stage {
 
     func unpark(_ id: UInt32) {
         guard let entry = parked.removeValue(forKey: id) else { return }
-        let moved = AXWindows.window(id: id, pid: entry.pid).map { AXWindows.setPosition($0, entry.home) } ?? false
+        let moved = AXWindows.window(id: id, pid: entry.pid).map { Self.putBack($0, home: entry.home, size: entry.size) } ?? false
         Log.info(moved ? "stage: unparked window \(id) back to \(entry.home)" : "stage: could not move window \(id) back; it closed or moved", .stage)
         if parked.isEmpty { nextSlot = 0 }
+    }
+
+    private static func putBack(_ w: AXUIElement, home: CGPoint, size: CGSize?) -> Bool {
+        AXUIElementSetMessagingTimeout(w, 0.5)
+        if let size { AXWindows.setSize(w, size) }
+        guard AXWindows.setPosition(w, home) else { return false }
+        if let size, AXWindows.size(w) != size { AXWindows.setSize(w, size) }
+        return true
     }
 
     func unparkAll() {
