@@ -26,6 +26,7 @@ func diagnosticsTests() {
     eventNameTests()
     durationTests()
     cliParseTests()
+    reportFileTests()
     logQueryTests()
     trailTests()
     whyQuitTests()
@@ -238,6 +239,18 @@ private func cliParseTests() {
     expect("cli: log grep can look for -h", parseCLI(["log", "grep", "-h"]), .log(gh))
     check("cli: share --help covers making and revoking links", { if case .usage(let t) = parseCLI(["share", "--help"]) { return t.contains("--control") && t.contains("--revoke") }; return false }())
     expect("cli: an unknown command with --help is still unknown", parseCLI(["frobnicate", "--help"]), .help(error: "unknown command \"frobnicate\""))
+}
+
+private func reportFileTests() {
+    let dir = scratch()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let kept = dir.appendingPathComponent("kept.zip")
+    try? Data("x".utf8).write(to: kept)
+    expect("report: without --out it goes to the Desktop", reportDestination(out: nil, name: "R-1", desktop: dir).path, dir.appendingPathComponent("R-1.zip").path)
+    expect("report: --out names the file", reportDestination(out: dir.path + "/new.zip", name: "R-1", desktop: dir).path, dir.appendingPathComponent("new.zip").path)
+    expect("report: --out with a folder puts the report in it", reportDestination(out: dir.path, name: "R-1", desktop: dir).path, dir.appendingPathComponent("R-1.zip").path)
+    expect("report: an existing file is refused", reportRefusal(kept), "\(kept.path) already exists; choose another name or delete it first")
+    expect("report: a new file is accepted", reportRefusal(dir.appendingPathComponent("new.zip")), nil)
 }
 
 private let mixed = [

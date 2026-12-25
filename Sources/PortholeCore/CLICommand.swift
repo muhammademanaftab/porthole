@@ -107,7 +107,8 @@ Diagnostics
   trail [minutes] [--since dur] [--all] [--json]   one timeline of the events that matter
   why-quit [n]                            why the last n runs of Porthole (sharing this Mac) ended
   report [--out path] [--since dur] [--no-logs] [--no-system] [--no-trust] [description]
-                                          zip logs, samples and readouts to ~/Desktop; nothing is uploaded
+                                          zip logs, samples and readouts to ~/Desktop, or to a new file or
+                                          a folder with --out; nothing is uploaded
   env [--set] [--json]                    every PORTHOLE_* flag with its meaning, default and current value
   version                                 the version of this command and of the running Porthole
 
@@ -369,4 +370,15 @@ func parseReport(_ args: [String]) -> CLICommand {
     }
     if !words.isEmpty { o.description = words.joined(separator: " ") }
     return .report(o)
+}
+
+public func reportDestination(out: String?, name: String, desktop: URL) -> URL {
+    guard let out else { return desktop.appendingPathComponent("\(name).zip") }
+    let url = URL(fileURLWithPath: (out as NSString).expandingTildeInPath)
+    var isFolder: ObjCBool = false
+    return FileManager.default.fileExists(atPath: url.path, isDirectory: &isFolder) && isFolder.boolValue ? url.appendingPathComponent("\(name).zip") : url
+}
+
+public func reportRefusal(_ url: URL) -> String? {
+    FileManager.default.fileExists(atPath: url.path) ? "\(url.path) already exists; choose another name or delete it first" : nil
 }

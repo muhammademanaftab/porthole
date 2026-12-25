@@ -10,6 +10,8 @@ enum ReportCommand {
         let now = Date()
         let fm = FileManager.default
         let name = "Porthole-Report-\(stamp(now))"
+        let out = reportDestination(out: o.out, name: name, desktop: fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop"))
+        if let refusal = reportRefusal(out) { fail(refusal); return 1 }
         let stage = fm.temporaryDirectory.appendingPathComponent("\(name)-\(UUID().uuidString.prefix(8))").appendingPathComponent(name)
         do { try fm.createDirectory(at: stage, withIntermediateDirectories: true) } catch {
             fail("couldn't make a folder for the report: \(error.localizedDescription)"); return 1
@@ -78,17 +80,12 @@ enum ReportCommand {
         if let d = o.description { put("description.txt", d) }
         put("README.txt", "Porthole problem report made \(LogTime.format(now)) by `porthole report`.\nNothing was uploaded. Passwords, tokens, pairing codes and secrets are replaced with \(Scrubber.mask); device IDs are shortened.\n\nFiles:\n" + manifest.map { "  \($0)" }.joined(separator: "\n"))
 
-        let out: URL
-        if let p = o.out {
-            let u = URL(fileURLWithPath: (p as NSString).expandingTildeInPath)
-            var isDir: ObjCBool = false
-            out = fm.fileExists(atPath: u.path, isDirectory: &isDir) && isDir.boolValue ? u.appendingPathComponent("\(name).zip") : u
-        } else {
-            out = fm.homeDirectoryForCurrentUser.appendingPathComponent("Desktop/\(name).zip")
+        let zip = stage.appendingPathExtension("zip")
+        guard let r = Shell.run("/usr/bin/ditto", ["-c", "-k", "--norsrc", "--noextattr", "--keepParent", stage.path, zip.path], timeout: 120), r.status == 0 else {
+            fail("couldn't make the zip"); return 1
         }
-        try? fm.removeItem(at: out)
-        guard let r = Shell.run("/usr/bin/ditto", ["-c", "-k", "--norsrc", "--noextattr", "--keepParent", stage.path, out.path], timeout: 120), r.status == 0 else {
-            fail("couldn't write \(out.path)"); return 1
+        do { try fm.moveItem(at: zip, to: out) } catch {
+            fail("couldn't write \(out.path): \(error.localizedDescription)"); return 1
         }
         print(out.path)
         say("\(manifest.count) file(s); nothing was uploaded.")
