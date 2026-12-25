@@ -28,7 +28,7 @@ final class HTTPServer {
         routes.guestControl = allowControl
         routes.httpPort = config.httpPort
         routes.ownsAddress = { ownAddresses().contains($0) }
-        routes.passwordThrottle = PasswordThrottle()
+        routes.passwordThrottle = PasswordThrottle(file: HostConfig.directory.appendingPathComponent("password-limit.json"))
         routes.resolveWindow = { target in pickWindow(target, in: HTTPServer.listWindowsBlocking()) }
         routes.shareAddresses = { (lanAddress(), tailscaleAddress()) }
         routes.onSharesChanged = { [weak guests] in guests?.changedFromCLI() }

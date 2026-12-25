@@ -37,6 +37,7 @@ func trustTests() {
     viewerSideTests()
     commandTests()
     budgetTests()
+    passwordLimitTests()
     lockoutTests()
     privateFileTests()
 }
@@ -562,6 +563,98 @@ private func budgetTests() {
     expect("local secret: file is 0600", mode(sdir.appendingPathComponent(LocalSecret.fileName)), 0o600)
     _ = LocalSecret.create(in: sdir, secret: "short")
     expect("local secret: a short value is not trusted", LocalSecret.read(in: sdir), nil)
+}
+
+private func passwordLimitTests() {
+    let dir = tempDir()
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let file = dir.appendingPathComponent("password-limit.json")
+    let t0 = Date(timeIntervalSince1970: 400_000)
+    var now = t0
+    func fail(_ t: PasswordThrottle, _ source: String, times: Int = GuessBudget.wrongPerPause) { for _ in 0..<times { t.failed(source) } }
+
+    let first = PasswordThrottle(clock: { now }, file: file)
+    fail(first, "10.0.0.9", times: 9)
+    check("password limit: nothing is written before a pause", !FileManager.default.fileExists(atPath: file.path))
+    first.failed("10.0.0.9")
+    expect("password limit: file is 0600", mode(file), 0o600)
+    now = t0.addingTimeInterval(10)
+    let second = PasswordThrottle(clock: { now }, file: file)
+    expect("password limit: a restarted host still refuses that source", second.secondsPaused("10.0.0.9"), 50)
+    expect("password limit: and nobody else", second.secondsPaused("10.0.0.10"), nil)
+    now = t0.addingTimeInterval(60)
+    fail(second, "10.0.0.9")
+    expect("password limit: the next pause is longer after a restart too", second.secondsPaused("10.0.0.9"), 120)
+    now = t0.addingTimeInterval(180)
+    second.succeeded("10.0.0.9")
+    fail(PasswordThrottle(clock: { now }, file: file), "10.0.0.9", times: 1)
+    expect("password limit: the right password clears it on disk", PasswordThrottle(clock: { now }, file: file).secondsPaused("10.0.0.9"), nil)
+    let cleared = PasswordThrottle(clock: { now }, file: file)
+    fail(cleared, "10.0.0.9")
+    expect("password limit: so the next pause is the first one again", cleared.secondsPaused("10.0.0.9"), 60)
+
+    func inode() -> UInt64? { ((try? FileManager.default.attributesOfItem(atPath: file.path))?[.systemFileNumber] as? NSNumber)?.uint64Value }
+    let written = inode()
+    cleared.succeeded("10.0.0.77")
+    fail(cleared, "10.0.0.78", times: 9)
+    expect("password limit: a login or a few wrong passwords don't write to disk", inode(), written)
+
+    let v6 = PasswordThrottle(clock: { now })
+    for i in 0..<GuessBudget.wrongPerPause { v6.failed("2001:db8:1:2::\(i + 1)") }
+    expect("password limit: one IPv6 /64 is one source", v6.secondsPaused("2001:db8:1:2:aaaa::9"), 60)
+    expect("password limit: another /64 is another source", v6.secondsPaused("2001:db8:1:3::1"), nil)
+    for i in 0..<GuessBudget.wrongPerPause { v6.failed("fe80::\(i + 1)%en0") }
+    expect("password limit: link-local addresses are one source, whatever the interface", v6.secondsPaused("fe80::99%en1"), 60)
+    fail(v6, "::ffff:10.0.0.5")
+    expect("password limit: an IPv4-mapped address is its IPv4 address", v6.secondsPaused("10.0.0.5"), 60)
+    expect("password limit: other IPv4-mapped addresses are unaffected", v6.secondsPaused("::ffff:10.0.0.6"), nil)
+
+    now = t0
+    let full = PasswordThrottle(clock: { now }, file: file)
+    for i in 0..<PasswordThrottle.maxSources { fail(full, dottedQuad(0x0A01_0000 + UInt32(i)), times: 1) }
+    fail(full, "10.9.0.1")
+    expect("password limit: with the table full, new sources share one limit", full.secondsPaused("10.9.0.2"), 60)
+    expect("password limit: sources already known keep their own", full.secondsPaused("10.1.0.0"), nil)
+    fail(full, "10.1.0.0", times: 9)
+    expect("password limit: a flood of sources doesn't make the host forget strikes", full.secondsPaused("10.1.0.0"), 60)
+    now = t0.addingTimeInterval(61)
+    now = t0.addingTimeInterval(3 * 86_400)
+    expect("password limit: a day after the last pause the table is free again", full.secondsPaused("10.9.0.2"), nil)
+    full.failed("10.9.0.3")
+    fail(full, "10.9.0.4")
+    expect("password limit: and new sources have their own limit again", full.secondsPaused("10.9.0.3"), nil)
+
+    var paused = GuessBudget()
+    for _ in 0..<GuessBudget.wrongPerPause { paused.wrongGuess(now: now) }
+    let one = String(decoding: paused.encoded, as: UTF8.self)
+    let many = (0..<PasswordThrottle.maxSources).map { "\"\(String(format: "%016x", $0))/64\":\(one)" }.joined(separator: ",")
+    try? Data("{\(many)}".utf8).write(to: file)
+    let flooded = PasswordThrottle(clock: { now }, file: file)
+    for i in 0..<300 {
+        let source = "2001:db8:\(String(i, radix: 16))::1"
+        for _ in 0..<GuessBudget.wrongPerPause where flooded.secondsPaused(source) == nil { flooded.failed(source) }
+    }
+    let stored = (try? Data(contentsOf: file)) ?? Data()
+    expect("password limit: a flood of new sources adds one entry to a full file", json(stored)?.count, PasswordThrottle.maxSources + 1)
+    check("password limit: a full file stays small (\(stored.count) bytes)", stored.count < 200_000)
+
+    let hostile = ["", "x", "[]", "{\"10.0.0.9\":{}}", String(repeating: "[", count: 100_000),
+                   #"{"10.0.0.9":{"strikes":-9223372036854775808,"pauses":-9223372036854775808}}"#,
+                   #"{"10.0.0.9":{"strikes":9223372036854775807,"pauses":9223372036854775807}}"#,
+                   #"{"10.0.0.9":{"strikes":0,"pauses":0,"pausedUntil":"9999-01-01T00:00:00Z"}}"#]
+    for (i, text) in hostile.enumerated() {
+        try? Data(text.utf8).write(to: file)
+        let t = PasswordThrottle(clock: { now }, file: file)
+        check("password limit: damaged file \(i) pauses nobody for more than a day", (t.secondsPaused("10.0.0.9") ?? 0) <= 86_400)
+        if t.secondsPaused("10.0.0.9") == nil { fail(t, "10.0.0.9") }
+        check("password limit: damaged file \(i) still pauses after ten wrong passwords", t.secondsPaused("10.0.0.9") != nil)
+    }
+    try? Data(#"{"10.0.0.9":{"strikes":0,"pauses":400}}"#.utf8).write(to: file)
+    fail(PasswordThrottle(clock: { now }, file: file), "10.0.0.9")
+    expect("password limit: the longest pause is saved as well", PasswordThrottle(clock: { now }, file: file).secondsPaused("10.0.0.9"), 86_400)
+    var odd = GuessBudget.decode(Data(#"{"strikes":9223372036854775807,"pauses":9223372036854775807}"#.utf8))
+    odd.wrongGuess(now: now)
+    expect("budget: huge numbers in the file don't crash it", odd.secondsPaused(now: now), 86_400)
 }
 
 private func pausedCodes(_ t0: Date) -> PairingCodes {

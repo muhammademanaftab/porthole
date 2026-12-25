@@ -14,12 +14,22 @@ public struct GuessBudget: Codable, Equatable, Sendable {
     public static let wrongPerPause = 10
     public static let firstPause: TimeInterval = 60
     public static let longestPause: TimeInterval = 86_400
+    static let mostPauses = 20
 
     public var strikes = 0
     public var pauses = 0
     public var pausedUntil: Date?
 
     public init() {}
+
+    enum CodingKeys: String, CodingKey { case strikes, pauses, pausedUntil }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        strikes = min(max(0, try c.decode(Int.self, forKey: .strikes)), Self.wrongPerPause - 1)
+        pauses = min(max(0, try c.decode(Int.self, forKey: .pauses)), Self.mostPauses)
+        pausedUntil = try c.decodeIfPresent(Date.self, forKey: .pausedUntil)
+    }
 
     public func secondsPaused(now: Date) -> Int? {
         guard let until = pausedUntil, now < until else { return nil }
@@ -30,8 +40,8 @@ public struct GuessBudget: Codable, Equatable, Sendable {
         strikes += 1
         guard strikes >= Self.wrongPerPause else { return }
         strikes = 0
-        pauses += 1
-        pausedUntil = now.addingTimeInterval(min(Self.longestPause, Self.firstPause * pow(2, Double(min(pauses - 1, 20)))))
+        pauses = min(pauses + 1, Self.mostPauses)
+        pausedUntil = now.addingTimeInterval(min(Self.longestPause, Self.firstPause * pow(2, Double(pauses - 1))))
     }
 
     public mutating func ownerReset() {
