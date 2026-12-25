@@ -66,6 +66,8 @@ has_text "the LiveKit Swift SDK" livekit-swift-sdk.txt "TERMS AND CONDITIONS FOR
 has_text "nanopb" livekit-swift-sdk.txt "Petteri Aimonen"
 has_text "livekit-client" livekit-client.txt "TERMS AND CONDITIONS FOR USE"
 has_text "WebRTC" webrtc.md "The WebRTC project authors"
+webrtc=$(grep -A7 '"webrtc-xcframework"' Package.resolved | sed -n 's/.*"version" : "\([0-9]*\)\..*/\1/p')
+expect "the WebRTC licence texts are for the pinned WebRTC" "$(head -1 "$TEXTS/webrtc.md" 2>/dev/null)" "WebRTC m$webrtc and the libraries in it"
 has_text "the LiveKit FFI" livekit-ffi.txt "TERMS AND CONDITIONS FOR USE"
 if [ -f "$TEXTS/livekit-server.txt" ]; then
   has_text "livekit-server" livekit-server.txt "^=== livekit-server "
