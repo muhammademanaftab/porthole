@@ -46,6 +46,7 @@ final class Connection: NSObject, RoomDelegate {
     private var wasConnected = false
     private var refused = false
     private var pause: Task<Void, Never>?
+    private var clipboardSend: Task<Void, Never>?
     var onNeedsPairing: (() -> Void)?
 
     init(hostAddress: String, credential: ViewerCredential, hostID: String? = nil, name: String? = nil) {
@@ -188,6 +189,7 @@ final class Connection: NSObject, RoomDelegate {
                   let text = try await ClipboardSync.collect(reader, declaredBytes: reader.info.totalLength) else { return }
             Task { @MainActor [weak self] in
                 guard let self, !self.unproven else { return }
+                self.clipboardSend?.cancel()
                 self.onClipboard?(text)
             }
         }
@@ -249,6 +251,7 @@ final class Connection: NSObject, RoomDelegate {
         reconnecting = true
         gaveUp = false
         refused = false
+        clipboardSend?.cancel()
         defer { reconnecting = false }
         if dropFirst {
             await room.disconnect()
@@ -333,15 +336,26 @@ final class Connection: NSObject, RoomDelegate {
     }
 
     func sendClipboard(_ text: String) {
-        guard !unproven else { return }
+        clipboardSend?.cancel()
         let opts = StreamTextOptions(topic: clipboardTopic, destinationIdentities: [Participant.Identity(from: "host")])
-        Task { _ = try? await room.localParticipant.sendText(text, options: opts) }
+        clipboardSend = Task {
+            for _ in 0..<RetryPolicy.clipboard.times where isLive && !Task.isCancelled {
+                do {
+                    _ = try await room.localParticipant.sendText(text, options: opts)
+                    return
+                } catch {
+                    VLog.info("clipboard: sending failed: \(error.localizedDescription)")
+                    try? await Task.sleep(nanoseconds: UInt64(RetryPolicy.clipboard.every * 1_000_000_000))
+                }
+            }
+        }
     }
 
     func disconnect() async {
         closing = true
         routeTask?.cancel()
         pause?.cancel()
+        clipboardSend?.cancel()
         outbox.finish()
         await room.disconnect()
     }

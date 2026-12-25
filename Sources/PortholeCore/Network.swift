@@ -82,6 +82,7 @@ public func restartDelay(after previous: UInt64?, uptime: TimeInterval) -> UInt6
 public enum RetryPolicy {
     public static let list = (times: 10, every: 1.0)
     public static let open = (times: 5, every: 2.0)
+    public static let clipboard = (times: 3, every: 1.0)
 }
 
 public struct RetryNudge: Sendable {

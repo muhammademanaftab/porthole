@@ -56,6 +56,7 @@ func networkTests() {
     check("retry: list is asked 10 times, 1 s apart", RetryPolicy.list.times == 10 && RetryPolicy.list.every == 1.0)
     check("retry: open is asked 5 times, 2 s apart", RetryPolicy.open.times == 5 && RetryPolicy.open.every == 2.0)
 
+    check("retry: a copy that could not be sent is tried 3 times, 1 s apart", RetryPolicy.clipboard.times == 3 && RetryPolicy.clipboard.every == 1.0)
 
     let t0 = Date(timeIntervalSince1970: 1000)
     var nudge = RetryNudge()

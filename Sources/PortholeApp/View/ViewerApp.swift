@@ -329,6 +329,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         picker?.close()
         let c = Connection(hostAddress: host, credential: credential, hostID: hostID, name: name)
         connection = c
+        clip.applied(changeCount: NSPasteboard.general.changeCount)
         routeChanged(nil)
         c.muted = muted
         let picker = PickerWindow(hostName: name ?? host) { [weak self] info in self?.open(info) } refresh: { [weak c] in c?.refresh() }
@@ -392,6 +393,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         c.onReconnected = { [weak self, weak c, weak picker] in
             guard let self, let c, self.connection === c else { return }
             connected()
+            self.clip.applied(changeCount: NSPasteboard.general.changeCount)
             picker?.showError("Reconnected.")
             c.requestList()
             self.closeCompanions { _ in true }
