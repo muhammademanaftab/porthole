@@ -111,6 +111,13 @@ final class InputInjector {
 
     private func mayAsk(_ pid: pid_t) -> Bool { slowApps.mayAsk(pid, now: ProcessInfo.processInfo.systemUptime) }
 
+    func unlessSlow<T>(_ id: UInt32, _ work: () -> T?) -> T? {
+        guard let live = LiveWindow.lookup(id), mayAsk(live.pid) else { return nil }
+        let start = ProcessInfo.processInfo.systemUptime
+        defer { slowApps.asked(live.pid, from: start, to: ProcessInfo.processInfo.systemUptime) }
+        return work()
+    }
+
     private func hasKeyboard(_ id: UInt32, owner: pid_t, family: Set<UInt32>) -> Bool {
         guard mayAsk(owner), NSWorkspace.shared.frontmostApplication?.processIdentifier == owner else { return false }
         let start = ProcessInfo.processInfo.systemUptime
