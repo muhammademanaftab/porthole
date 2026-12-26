@@ -8,6 +8,7 @@ public enum StageLayout {
     public static let cascadeStep: CGFloat = 48
     public static let cascadeSlots = 8
     public static let idleSeconds: Double = 600
+    public static let idleRange: ClosedRange<Double> = 5...86_400
     public static let minPixels = CGSize(width: 1024, height: 768)
     public static let maxScreenPoints: CGFloat = 16384
 
@@ -35,6 +36,11 @@ public enum StageLayout {
     public static func shouldRelease(emptySince: Double?, now: Double, idle: Double = idleSeconds) -> Bool {
         guard let since = emptySince else { return false }
         return now - since >= idle
+    }
+
+    public static func idleSeconds(from setting: String?) -> Double {
+        guard let asked = setting.flatMap(Double.init), !asked.isNaN else { return idleSeconds }
+        return min(max(asked, idleRange.lowerBound), idleRange.upperBound)
     }
 
     public static var sizeInMillimeters: CGSize {

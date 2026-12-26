@@ -58,4 +58,8 @@ func stageTests() {
     check("a stage in use is never released", !StageLayout.shouldRelease(emptySince: nil, now: 10_000))
     check("an empty stage stays for 10 minutes", !StageLayout.shouldRelease(emptySince: 1000, now: 1599))
     check("an empty stage is released after 10 minutes", StageLayout.shouldRelease(emptySince: 1000, now: 1600))
+    expect("stage idle time: without a setting, or with one that is no number, it is the default",
+           [nil, "", "soon", "nan"].map(StageLayout.idleSeconds(from:)), Array(repeating: StageLayout.idleSeconds, count: 4))
+    expect("stage idle time: a setting is kept between 5 seconds and a day",
+           ["30", "0", "-inf", "1e300", "inf"].map(StageLayout.idleSeconds(from:)), [30, 5, 5, 86_400, 86_400])
 }

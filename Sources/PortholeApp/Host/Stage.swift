@@ -11,7 +11,7 @@ final class Stage {
     private var nextSlot = 0
     private var emptySince: Date?
     private var idleTimer: Timer?
-    private let idleSeconds = ProcessInfo.processInfo.environment["PORTHOLE_STAGE_IDLE_SECS"].flatMap(Double.init).map { max($0, 5) } ?? StageLayout.idleSeconds
+    private let idleSeconds = StageLayout.idleSeconds(from: ProcessInfo.processInfo.environment["PORTHOLE_STAGE_IDLE_SECS"])
 
     var bounds: CGRect? { displayID.map { CGDisplayBounds($0) } }
     var isReady: Bool { displayID != nil }
