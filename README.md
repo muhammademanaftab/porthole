@@ -25,7 +25,7 @@ Porthole brings single windows from one Mac to another. Each one opens as a real
 
 - **One window at a time, or the whole screen.** Open as many windows as you like, each in its own portal, or open the whole screen.
 - **Feels local.** Keyboard shortcuts, dictation, input methods, clipboard both ways, and sound from the shared app.
-- **Works without a screen.** A headless Mac gets a virtual display sized to your screen while you have its windows open.
+- **Works without a screen.** A headless Mac gets a virtual display sized to your screen when you open one of its windows.
 - **Pair once.** A 6-digit code shown on the Mac you share pairs another Mac until you unpair it.
 - **Unlock from afar.** If the shared Mac is locked, type its login password in the viewer.
 - **Share a link.** Give someone a browser link to one window that expires by itself. Guests only watch unless you let them type and click.
@@ -97,7 +97,7 @@ The app is signed with a certificate named "Porthole Dev" if your keychain has o
 
 ### First start
 
-Porthole lives in the menu bar. While a Mac is shared, it has a Dock icon only while one of its windows is open.
+Porthole lives in the menu bar. A Mac that is not shared also shows its Dock icon. A shared Mac shows it only while one of Porthole's windows is open.
 
 On the Mac you share, turn on **Settings › Sharing › Share this Mac**. It is off until you do. macOS then asks for these permissions:
 
@@ -125,7 +125,7 @@ Links to one window that were made with 0.1.0 stop working. Make new ones.
 ### Uninstall
 
 1. Turn off **Settings › Sharing › Share this Mac**. This also removes the watchdog agent. Porthole opens again without sharing; choose **Quit Porthole**.
-2. Clear its permissions with `tccutil reset All io.github.muhammademanaftab.porthole`, which works only while the app is still there. Then delete `/Applications/Porthole.app`, and the `porthole` link if you made one (`sudo rm /usr/local/bin/porthole`, or `scripts/install-cli.sh --uninstall`).
+2. Clear its Screen Recording and Accessibility permissions with `tccutil reset All io.github.muhammademanaftab.porthole`, which works only while the app is still there. Then delete `/Applications/Porthole.app`, and the `porthole` link if you made one (`sudo rm /usr/local/bin/porthole`, or `scripts/install-cli.sh --uninstall`).
 3. Delete its files and settings:
 
    ```sh
@@ -168,7 +168,7 @@ Guests watch by default. There are two ways to let one type and click:
 - **Allow one guest.** A guest can ask for control, and a notice on the shared Mac asks you. Your answer lasts until the guest leaves. A view-only link always asks.
 - **Allow Remote Control** (in the menu, off by default). While it is on, guests of links made with **Guests may type and click** get control at once. Guests of view-only links still have to ask. Turning it off takes control away from every guest, also from one you allowed yourself.
 
-A guest of a one-window link sees that window with its sheets, dialogs and menus, and not the app's other windows. With control they can type and click there, but system shortcuts are blocked. They cannot unlock the Mac, restart Porthole, open the whole screen or pair.
+A guest of a one-window link sees that window with its sheets, dialogs and menus, and not the app's other windows. With control they can type and click there, but system shortcuts are blocked. Porthole refuses them if they ask to unlock the Mac, restart Porthole, open the whole screen or pair.
 
 A guest with control can do whatever that window can do. In a terminal, that means running commands as you. Porthole never sends a guest what you copy and blocks the usual paste keys unless the text came from the guest, but a guest can still paste the Mac's clipboard, and so read what you last copied, by choosing **Paste** in the right-click menu or another menu of the window. Give control only to people you trust with that window.
 
