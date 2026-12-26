@@ -730,6 +730,7 @@ window.addEventListener('paste', e => {
     showClip();
     if (out.keys) for (const m of PC.pasteKeys(winId)) send(m);
   });
+  if (text && !out.text && !out.keys) toast('That text is too long to paste. The limit is 1 MB.', true);
   if (out.unsure) toast('Pasted what the Mac copied. To paste from this computer, click "Copy here", then copy your text again.', true);
 });
 

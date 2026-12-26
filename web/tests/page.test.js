@@ -83,3 +83,14 @@ test('a password link opened in a tab that already shows the page is used', () =
     assert.equal(count, reloads, hash);
   }
 });
+
+test('a paste that is too big says so, others do not', async () => {
+  const source = html.match(/^window\.addEventListener\('paste', (e => \{[\s\S]*?^\})\);$/m)[1];
+  for (const [text, guest, told] of [['é'.repeat(600000), null, true], ['é'.repeat(600000), {}, true], ['short', null, false], ['', null, false], ['', {}, false]]) {
+    const toasts = [];
+    const page = { showing: () => true, allowed: () => true, clip: core.createClipboard(), guest, PC: core, order: { wait() {} }, toast: (t) => toasts.push(t) };
+    new Function('page', `with (page) { return (${source}); }`)(page)({ preventDefault() {}, clipboardData: { getData: () => text } });
+    assert.equal(toasts.length, told ? 1 : 0);
+    if (told) assert.match(toasts[0], /too long.*1 MB/);
+  }
+});
