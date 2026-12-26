@@ -85,6 +85,7 @@ public struct PairingCodes: Sendable {
     private var code: String?
     private var expires = Date.distantPast
     private var wrong: [String: Int] = [:]
+    private var requestedFrom: String?
     private var ended: State = .idle
     public private(set) var requester: PairRequester?
     private var requestTimes: [Date] = []
@@ -120,11 +121,12 @@ public struct PairingCodes: Sendable {
     public mutating func request(from who: PairRequester, source: String, now: Date,
                                  random: () -> UInt32 = { UInt32.random(in: 0..<1_000_000) }) -> RequestOutcome {
         expireIfDue(now)
-        if let code, requester?.id == who.id {
+        let again = code != nil && requester?.id == who.id
+        if let code, again, requestedFrom != source || wrong[source, default: 0] < Self.maxWrongTries {
             requester = who
             return .same(code)
         }
-        if code != nil { return .busy(seconds: Int(expires.timeIntervalSince(now).rounded(.up))) }
+        if code != nil, !again { return .busy(seconds: Int(expires.timeIntervalSince(now).rounded(.up))) }
         if let paused = budget.secondsPaused(now: now) { return .paused(seconds: paused) }
         let recent = { (times: [Date]) in times.filter { now.timeIntervalSince($0) < Self.requestWindow } }
         requestTimes = recent(requestTimes)
@@ -133,6 +135,7 @@ public struct PairingCodes: Sendable {
         guard mine.count < Self.maxRequestsPerSource, requestTimes.count < Self.maxRequests else { return .throttled }
         requestTimes.append(now)
         sourceRequestTimes[source] = mine + [now]
+        requestedFrom = source
         return .issued(makeCode(now: now, random: random, for: who, fromOwner: false))
     }
 

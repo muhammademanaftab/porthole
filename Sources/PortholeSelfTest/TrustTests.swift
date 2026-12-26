@@ -227,6 +227,23 @@ private func requestStateTests() {
     expect("request: the requester redeems its code", codes.redeem("111111", device: viewerA, now: t0), .accepted)
     expect("request: requester is kept after use for the host's message", codes.requester, a)
 
+    var typos = PairingCodes()
+    for (i, code) in ["000001", "000002", "000003"].enumerated() {
+        expect("request: after three typos the same address gets a new code (\(i))", typos.request(from: a, source: "10.0.0.5", now: t0, random: { UInt32(i + 1) }), .issued(code))
+        for _ in 0..<2 { _ = typos.redeem("999999", device: viewerA, source: "10.0.0.5", now: t0) }
+        expect("request: with a try left the code stays (\(i))", typos.request(from: a, source: "10.0.0.5", now: t0, random: { 777_777 }), .same(code))
+        expect("request: the third typo blocks the code (\(i))", typos.redeem("999999", device: viewerA, source: "10.0.0.5", now: t0), .locked)
+        expect("request: it doesn't get another Mac a code (\(i))", typos.request(from: b, source: "10.0.0.5", now: t0, random: { 777_777 }), .busy(seconds: 120))
+    }
+    expect("request: each new code counts as a request", typos.request(from: a, source: "10.0.0.5", now: t0, random: { 4 }), .throttled)
+    expect("request: every typo counts towards the pause", typos.budget.strikes, 9)
+
+    var borrowed = PairingCodes()
+    _ = borrowed.request(from: a, source: "10.0.0.5", now: t0, random: { 121_212 })
+    for _ in 0..<3 { _ = borrowed.redeem("999999", device: viewerA, source: "10.0.0.66", now: t0) }
+    expect("request: another address using the same ID can't replace the code", borrowed.request(from: a, source: "10.0.0.66", now: t0, random: { 777_777 }), .same("121212"))
+    expect("request: which still works where it was asked for", borrowed.redeem("121212", device: viewerA, source: "10.0.0.5", now: t0), .accepted)
+
     var menu = PairingCodes()
     _ = menu.issue(now: t0, random: { 333_333 })
     expect("menu code: not bound to any Mac", menu.requester, nil)
