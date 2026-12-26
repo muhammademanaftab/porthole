@@ -289,7 +289,8 @@ function hostArrived(p) {
   hostP = p;
   listError = null;
   setLink(null);
-  if (winId) { openWindow(winId); send({ t: 'list' }); } else requestList();
+  if (winId) openWindow(winId);
+  requestList();
   return true;
 }
 
