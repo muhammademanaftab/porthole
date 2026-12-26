@@ -75,6 +75,7 @@ final class HostRoom: NSObject, RoomDelegate {
         prepared = true
         room.add(delegate: self)
         input.guestMayPaste = { [weak self] who in self?.guestClipboard.mayPaste(who, changeCount: NSPasteboard.general.changeCount) ?? false }
+        input.guestRefused = { [weak self] who, what in self?.noteRefused(who, what) }
         AppAudio.prepare()
         try await room.registerTextStreamHandler(for: clipboardTopic) { [weak self] reader, identity in
             let who = identity.stringValue
@@ -111,7 +112,7 @@ final class HostRoom: NSObject, RoomDelegate {
         guard accepts(who), registry.activeViewers.contains(who) else { return false }
         if GuestIdentity.isGuest(who) {
             guard let link = guestLink?(who), GuestAccess.allows(.clipboardFromGuest, link: link, controlling: controlling.contains(who)) else {
-                Log.info("clipboard: refused a stream from view-only guest \(who)", .trust)
+                noteRefused(who, "clipboard text (view only)")
                 return false
             }
         }
@@ -224,11 +225,17 @@ final class HostRoom: NSObject, RoomDelegate {
     }
 
     private func handle(_ m: Message, from who: String) async {
-        if m.t != .mouse && m.t != .key { Log.info("\(m.t.rawValue) from \(who)") } else { Log.debug("\(m.t.rawValue) from \(who) win \(m.win ?? 0)") }
+        let isGuest = GuestIdentity.isGuest(who)
+        if isGuest, !guestRequests.allows(m.t, from: who, now: ProcessInfo.processInfo.systemUptime, release: input.isRelease(m, from: who)) { return }
+        if m.t != .mouse, m.t != .key, !isGuest || guestRequests.mayLog(who, now: ProcessInfo.processInfo.systemUptime) {
+            Log.info("\(m.t.rawValue) from \(who)")
+        } else {
+            Log.debug("\(m.t.rawValue) from \(who) win \(m.win ?? 0)")
+        }
         var guest: ShareLink?
-        if GuestIdentity.isGuest(who) {
+        if isGuest {
             guard let link = guestLink?(who) else {
-                Log.info("guest \(who): its share link expired or was revoked; dropped \(m.t.rawValue) and disconnecting it", .trust)
+                noteRefused(who, "\(m.t.rawValue); its share link expired or was revoked, so it is disconnected")
                 onGuestRefused?(who)
                 return
             }
@@ -236,14 +243,13 @@ final class HostRoom: NSObject, RoomDelegate {
             await noteGuest(who, link)
             guard let request = GuestAccess.request(for: m, parent: guestParent),
                   GuestAccess.allows(request, link: link, controlling: controlling.contains(who)) else {
-                Log.info("guest \(who): dropped \(m.t.rawValue)\(m.win.map { " for window \($0)" } ?? "") (link \(link.id), \(controlling.contains(who) ? "controlling" : "view only"))", .trust)
+                noteRefused(who, "\(m.t.rawValue)\(m.win.map { " for window \($0)" } ?? "") (link \(link.id), \(controlling.contains(who) ? "controlling" : "view only"))")
                 if m.t == .open {
                     var reply = Message(.error); reply.win = m.win; reply.msg = "This link doesn't share that window."
                     await send(reply, to: who)
                 }
                 return
             }
-            guard guestRequests.allows(m.t, from: who, now: ProcessInfo.processInfo.systemUptime) else { return }
             if m.t == .ask { await guestAsked(who, link); return }
         }
         switch m.t {
@@ -316,6 +322,11 @@ final class HostRoom: NSObject, RoomDelegate {
         default:
             break
         }
+    }
+
+    private func noteRefused(_ who: String, _ what: String) {
+        guard guestRequests.mayLog(who, now: ProcessInfo.processInfo.systemUptime) else { return }
+        Log.info("guest \(who): dropped \(what)", .trust)
     }
 
     private func listWindows() async throws -> [WindowInfo] {
@@ -615,7 +626,7 @@ final class HostRoom: NSObject, RoomDelegate {
     }
 
     private func sendIcon(_ id: UInt32, to who: String) async {
-        guard let png = await AppIcons.png(forWindow: id) else { Log.info("no icon for window \(id)"); return }
+        guard let png = AppIcons.png(forWindow: id) else { Log.debug("no icon for window \(id)"); return }
         let opts = StreamByteOptions(topic: iconTopic, attributes: AppIcon.attributes(win: id),
                                      destinationIdentities: [Participant.Identity(from: who)],
                                      mimeType: "image/png", name: "icon-\(id).png", totalSize: png.count)

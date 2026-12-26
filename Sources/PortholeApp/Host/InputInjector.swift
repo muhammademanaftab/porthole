@@ -13,6 +13,7 @@ final class InputInjector {
     private var held = HeldInput()
     private var pace = GuestPace()
     var guestMayPaste: (String) -> Bool = { _ in false }
+    var guestRefused: (String, String) -> Void = { _, _ in }
     private var axWindows: [UInt32: AXUIElement] = [:]
     let textBatch = TextBatch.units()
     static let resizeTimeout: Float = 0.25
@@ -83,11 +84,11 @@ final class InputInjector {
             if Modifiers.flagKeyCodes.contains(code) { return hasKeyboard(id, owner: live.pid, family: windows.family()) }
             let mods = Modifiers(rawValue: m.mods ?? 0).union(held.modifiers())
             if GuestKeys.isSystemShortcut(code: code, mods: mods) {
-                Log.info("input: dropped a system shortcut from a share-link guest (key \(code))", .trust)
+                guestRefused(who, "a system shortcut (key \(code))")
                 return false
             }
             if GuestKeys.isPaste(code: code, character: GuestKeys.character(for: code), mods: mods), !guestMayPaste(who) {
-                Log.info("input: dropped a paste from guest \(who); the clipboard doesn't hold its text", .trust)
+                guestRefused(who, "a paste; the clipboard doesn't hold its text")
                 return false
             }
         }
@@ -129,6 +130,8 @@ final class InputInjector {
             AXUIElementPerformAction(w, kAXRaiseAction as CFString)
         }
     }
+
+    func isRelease(_ m: Message, from who: String) -> Bool { held.isRelease(m, by: who) }
 
     func releaseHeld(by who: String? = nil, window: UInt32? = nil) {
         let releases = held.drop(by: who, window: window)

@@ -117,6 +117,19 @@ private func startGateTests() {
 }
 
 private func heldInputTests() {
+    var releases = HeldInput()
+    releases.press(.key(0), by: "g", window: 5)
+    releases.press(.button(4), by: "g", window: 5)
+    func key(_ code: UInt16, down: Bool, win: UInt32? = 5) -> Message { var m = Message(.key); m.code = code; m.down = down; m.win = win; return m }
+    func button(_ btn: Int, _ kind: Message.MouseKind, code: UInt16? = nil) -> Message { var m = Message(.mouse); m.btn = btn; m.kind = kind; m.code = code; m.win = 5; return m }
+    check("held input: letting go of a held key or button is a release", releases.isRelease(key(0, down: false), by: "g") && releases.isRelease(button(2, .up, code: 4), by: "g"))
+    check("held input: pressing, moving or repeating is not", !releases.isRelease(key(0, down: true), by: "g") && !releases.isRelease(button(2, .drag, code: 4), by: "g"))
+    check("held input: nor letting go of what isn't held", !releases.isRelease(key(1, down: false), by: "g") && !releases.isRelease(button(0, .up), by: "g"))
+    check("held input: nor of what another viewer or window holds", !releases.isRelease(key(0, down: false), by: "h") && !releases.isRelease(key(0, down: false, win: 6), by: "g")
+          && !releases.isRelease(key(0, down: false, win: nil), by: "g"))
+    releases.release(.key(0), by: "g")
+    check("held input: a second release is not", !releases.isRelease(key(0, down: false), by: "g"))
+
     let cmd: UInt16 = 55, shift: UInt16 = 56, w: UInt16 = 13
     var h = HeldInput()
     h.press(.key(cmd), by: "A", window: 1, mods: [.command])

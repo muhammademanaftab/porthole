@@ -258,9 +258,33 @@ private func guestRequestLimitTests() {
     var flood = GuestRequestLimit()
     expect("guest requests: a flood of 1000 a second for ten seconds is answered about once a second",
            (0..<10_000).filter { flood.allows(.list, from: "g", now: 300 + Double($0) / 1000) }.count, 13)
-    for kind in [Message.Kind.key, .mouse, .close, .ask, .thumb] {
-        check("guest requests: \(kind.rawValue) isn't limited here", flood.allows(kind, from: "g", now: 310) && flood.allows(kind, from: "g", now: 310))
+    for kind in [Message.Kind.key, .mouse, .close, .thumb] {
+        check("guest requests: \(kind.rawValue) has no wait of its own", flood.allows(kind, from: "g", now: 320) && flood.allows(kind, from: "g", now: 320))
     }
+    check("guest requests: a second ask at once is not answered", flood.allows(.ask, from: "g", now: 320) && !flood.allows(.ask, from: "g", now: 320.1))
     flood.left("g")
-    check("guest requests: a guest who left is forgotten", flood.allows(.list, from: "g", now: 310))
+    check("guest requests: a guest who left is forgotten", flood.allows(.list, from: "g", now: 320))
+
+    func served(_ kind: Message.Kind, perSecond: Int, seconds: Int, release: Bool = false) -> Int {
+        var limit = GuestRequestLimit()
+        return (0..<(perSecond * seconds)).filter { limit.allows(kind, from: "g", now: 500 + Double($0) / Double(perSecond), release: release) }.count
+    }
+    expect("guest flood: the page's 60 moves a second all get through", served(.mouse, perSecond: 60, seconds: 60), 3600)
+    expect("guest flood: moves, scrolling and typing together too", served(.mouse, perSecond: 290, seconds: 60), 17_400)
+    let moves = served(.mouse, perSecond: 5000, seconds: 10)
+    check("guest flood: 5000 a second are cut to about 300 a second", (3550...3650).contains(moves))
+    expect("guest flood: letting go of what is held always gets through", served(.mouse, perSecond: 5000, seconds: 2, release: true), 10_000)
+    let icons = served(.icon, perSecond: 1000, seconds: 10)
+    check("guest flood: icons are cut to about ten a second", (155...165).contains(icons))
+    var lists = GuestRequestLimit()
+    check("guest flood: the 24 icons the page asks for after each list are sent", (0..<2).allSatisfy { list in
+        (0..<24).allSatisfy { _ in lists.allows(.icon, from: "g", now: 600 + Double(list)) }
+    })
+    var busy = GuestRequestLimit()
+    for _ in 0..<2000 { _ = busy.allows(.mouse, from: "g", now: 700) }
+    check("guest flood: another guest isn't held up", !busy.allows(.mouse, from: "g", now: 700) && busy.allows(.mouse, from: "h", now: 700))
+    check("guest flood: it ends when the flood does", busy.allows(.mouse, from: "g", now: 701))
+    var lines = 0
+    for i in 0..<10_000 where busy.mayLog("g", now: 800 + Double(i) / 1000) { lines += 1 }
+    check("guest flood: refusals fill the log with about a line a second", (28...31).contains(lines))
 }

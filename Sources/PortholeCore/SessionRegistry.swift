@@ -155,6 +155,20 @@ public struct HeldInput: Sendable {
 
     public func window(of item: Item, by who: String) -> UInt32? { presses[Press(who: who, item: item)]?.window }
 
+    public func isRelease(_ m: Message, by who: String) -> Bool {
+        let item: Item
+        switch m.t {
+        case .key:
+            guard m.down == false, let code = m.code else { return false }
+            item = .key(code)
+        case .mouse:
+            guard m.kind == .up else { return false }
+            item = .button(MouseMapping.number(m))
+        default: return false
+        }
+        return m.win != nil && window(of: item, by: who) == m.win
+    }
+
     public func modifiers(by who: String? = nil) -> Modifiers {
         presses.reduce(into: Modifiers()) { out, held in
             guard who == nil || held.key.who == who, Self.isModifier(held.key.item) else { return }

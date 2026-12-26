@@ -117,20 +117,58 @@ public struct GuestPace: Equatable, Sendable {
     }
 }
 
+public struct GuestAllowance: Equatable, Sendable {
+    private let perSecond: Double
+    private let burst: Double
+    private var left: Double
+    private var countedAt: Double = 0
+
+    public init(perSecond: Double, burst: Double) {
+        self.perSecond = perSecond; self.burst = burst; left = burst
+    }
+
+    public mutating func take(now: Double) -> Bool {
+        left = min(burst, left + max(0, now - countedAt) * perSecond)
+        countedAt = now
+        guard left >= 1 else { return false }
+        left -= 1
+        return true
+    }
+}
+
 public struct GuestRequestLimit: Equatable, Sendable {
     public static let interval: Double = 0.8
-    private var servedAt: [String: [Message.Kind: Double]] = [:]
+
+    private struct Guest: Equatable, Sendable {
+        var servedAt: [Message.Kind: Double] = [:]
+        var messages = GuestAllowance(perSecond: 300, burst: 600)
+        var icons = GuestAllowance(perSecond: 10, burst: 60)
+        var logLines = GuestAllowance(perSecond: 1, burst: 20)
+    }
+
+    private var guests: [String: Guest] = [:]
 
     public init() {}
 
-    public mutating func allows(_ kind: Message.Kind, from who: String, now: Double) -> Bool {
-        guard kind == .list || kind == .open else { return true }
-        if let at = servedAt[who]?[kind], now - at < Self.interval { return false }
-        servedAt[who, default: [:]][kind] = now
-        return true
+    public mutating func allows(_ kind: Message.Kind, from who: String, now: Double, release: Bool = false) -> Bool {
+        var guest = guests[who] ?? Guest()
+        defer { guests[who] = guest }
+        guard guest.messages.take(now: now) || release else { return false }
+        switch kind {
+        case .icon: return guest.icons.take(now: now)
+        case .list, .open, .ask:
+            if let at = guest.servedAt[kind], now - at < Self.interval { return false }
+            guest.servedAt[kind] = now
+            return true
+        default: return true
+        }
     }
 
-    public mutating func left(_ who: String) { servedAt[who] = nil }
+    public mutating func mayLog(_ who: String, now: Double) -> Bool {
+        guests[who, default: Guest()].logLines.take(now: now)
+    }
+
+    public mutating func left(_ who: String) { guests[who] = nil }
 }
 
 public extension PortholeEventTag {
