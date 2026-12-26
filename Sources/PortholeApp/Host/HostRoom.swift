@@ -28,6 +28,7 @@ final class HostRoom: NSObject, RoomDelegate {
     private var tracker = CompanionTracker()
     private var guestFamilies = GuestFamilies()
     private var guestPaces: [UInt32: GuestPace] = [:]
+    private var listingPace = GuestPace()
     private var baselines: [UInt32: Set<UInt32>] = [:]
     private var companionTimer: Timer?
     private var resizes = LatestWins<UInt32, ResizeJob>()
@@ -570,10 +571,14 @@ final class HostRoom: NSObject, RoomDelegate {
     }
 
     private func refreshGuestFamily(of id: UInt32) -> Bool {
+        let start = ProcessInfo.processInfo.systemUptime
+        guard listingPace.mayWork(now: start) else { return false }
         let windows = Self.onScreenWindowsWithBundles()
+        let tree = WindowParents.tree(windows)
+        listingPace.worked(from: start, to: ProcessInfo.processInfo.systemUptime)
         guard let w = windows.first(where: { $0.id == id }) else { return false }
         let before = guestFamilies
-        let judged = findGuestFamily(of: w, in: WindowParents.tree(windows), appActive: w.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier)
+        let judged = findGuestFamily(of: w, in: tree, appActive: w.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier)
         if guestFamilies != before { Task { await updateTrackPermissions() } }
         return judged
     }
