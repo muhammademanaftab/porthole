@@ -412,6 +412,10 @@ final class Connection: NSObject, RoomDelegate {
         VLog.info("open window \(id) on \(hostAddress)")
         pending[id] = then
         openedReplies[id] = nil
+        ask(id)
+    }
+
+    private func ask(_ id: UInt32) {
         var m = Message(.open); m.win = id
         if let screen = NSScreen.main?.frame.size { m.sw = screen.width; m.sh = screen.height; m.ss = NSScreen.main.map { Double($0.backingScaleFactor) } }
         streamSettings().apply(to: &m)
@@ -524,7 +528,11 @@ final class Connection: NSObject, RoomDelegate {
 
     nonisolated func room(_ room: Room, participantDidConnect participant: RemoteParticipant) {
         guard participant.identity?.stringValue == "host" else { return }
-        Task { @MainActor in if self.isLive, !self.listAnswered { self.requestList() } }
+        Task { @MainActor in
+            guard self.isLive else { return }
+            if !self.listAnswered { self.requestList() }
+            for id in self.pending.keys where self.openedReplies[id] == nil { self.ask(id) }
+        }
     }
 
     nonisolated func room(_ room: Room, participant: RemoteParticipant, didPublishTrack publication: RemoteTrackPublication) {
