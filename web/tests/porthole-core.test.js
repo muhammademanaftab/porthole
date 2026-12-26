@@ -623,6 +623,13 @@ test('index.html opens its window again whenever the host may be a new one', () 
   assert.equal(html.match(/room\.on\(LK\.RoomEvent\.Track/g).length, 4);
 });
 
+test('index.html shows its message part whenever it has a message, so early errors are seen too', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const overlay = html.match(/^function overlay\(kind, why\) \{[\s\S]*?^\}/m)[0];
+  assert.ok(overlay.includes("$('stage').style.display = 'block';"));
+  assert.equal(html.split("$('stage').style.display").length, 2);
+});
+
 test('index.html takes keys and paste only while it shows the window, and releases them when it stops', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(html.includes('const showing = () => opened && !phase;'));

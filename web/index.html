@@ -226,7 +226,7 @@ async function connect(pw) {
     sessionStorage.removeItem('reconnects');
     setLink('Link not valid', 'bad');
     listError = why;
-    if (winId) { $('picker').style.display = 'none'; $('stage').style.display = 'block'; overlay('failed', why); $('oretry').hidden = true; $('oback').hidden = true; }
+    if (winId) { overlay('failed', why); $('oretry').hidden = true; $('oback').hidden = true; }
     else render();
     return;
   }
@@ -241,13 +241,11 @@ async function connect(pw) {
     guest = reply.guest || {};
     controlling = !!guest.control;
     if (guest.window && !winId) { location.replace(PC.guestWindowLink(share, guest.window)); return; }
-    $('back').href = PC.guestPickerLink(share);
     if (guest.window) { $('back').hidden = true; $('oback').hidden = true; }
   } else {
     sessionStorage.setItem('pw', pw);
-    $('back').href = PC.pickerLink(pw);
+    $('back').href = $('oback').href = PC.pickerLink(pw);
   }
-  $('oback').href = $('back').href;
   showGuest();
   room = new LK.Room({ adaptiveStream: false, dynacast: false });
   room.on(LK.RoomEvent.DataReceived, onData);
@@ -486,6 +484,8 @@ function overlay(kind, why) {
   $('overlay').classList.toggle('on', !!kind);
   if (!kind) return;
   releaseHeld();
+  $('picker').style.display = 'none';
+  $('stage').style.display = 'block';
   const [title, text, busy] = phases[kind](why);
   $('otitle').textContent = title; $('otext').textContent = text;
   $('ospin').hidden = !busy;
@@ -496,8 +496,6 @@ $('oretry').addEventListener('click', () => location.reload());
 
 let openTimer;
 function openWindow(id) {
-  $('picker').style.display = 'none';
-  $('stage').style.display = 'block';
   opened = false; firstFrame = false;
   overlay('opening');
   showBar(4000);
@@ -722,7 +720,7 @@ window.addEventListener('paste', async e => {
 });
 
 if (PC.isScreenId(winId)) $('fit').hidden = true;
-function fitToTab() { if (winId && room && allowed()) { send({ t: 'resize', win: winId, w: innerWidth, h: innerHeight }); toast('Resized the window to fit this tab.'); } }
+function fitToTab() { if (showing() && allowed()) { send({ t: 'resize', win: winId, w: innerWidth, h: innerHeight }); toast('Resized the window to fit this tab.'); } }
 $('fit').addEventListener('click', e => { e.stopPropagation(); fitToTab(); video.focus(); });
 
 function showPassword(msg) {
@@ -740,6 +738,7 @@ function connectFailed(err) {
   else showPassword('Could not connect: ' + err.message);
 }
 
+if (share) $('back').href = $('oback').href = PC.guestPickerLink(share);
 const inAddress = share ? null : PC.passwordInAddress(location.search, location.hash);
 if (inAddress) { sessionStorage.setItem('pw', inAddress.pw); history.replaceState(null, '', inAddress.clean); }
 const pw = share ? null : sessionStorage.getItem('pw');
