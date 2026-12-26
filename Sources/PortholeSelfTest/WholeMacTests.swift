@@ -91,6 +91,21 @@ func wholeMacTests() {
     a.reset()
     expect("approval: a new host session asks again", a.request(mode: .ask, viewer: pv, now: 200), .ask(key: pv.approvalKey!))
 
+    var u = WholeMacApprovals(timeout: 18)
+    let kept: WholeMacViewer = .paired(device: "fedcba9876543210")
+    let browser: WholeMacViewer = .password(identity: "view-browser-abcd")
+    for viewer in [other, kept, browser] {
+        _ = u.request(mode: .ask, viewer: viewer, now: 0)
+        u.answer(viewer.approvalKey!, allow: true)
+    }
+    u.revokeUnpaired { _ in true }
+    expect("approval: with nobody unpaired every approval stays", u.granted.count, 3)
+    u.revokeUnpaired { $0 == "fedcba9876543210" }
+    expect("approval: unpairing a Mac forgets only its approval", [other, kept, browser].map { u.isApproved(mode: .ask, viewer: $0) }, [false, true, true])
+    expect("approval: paired again, it is asked again", u.request(mode: .ask, viewer: other, now: 1), .ask(key: other.approvalKey!))
+    u.revokeUnpaired { $0 == "fedcba9876543210" }
+    check("approval: unpairing also withdraws an open question", !u.answer(other.approvalKey!, allow: true) && !u.isApproved(mode: .ask, viewer: other))
+
     var t = WholeMacApprovals(timeout: 18)
     check("thumbnails: ask mode shows no picture before approval", !t.isApproved(mode: .ask, viewer: pv))
     check("thumbnails: always mode shows the picture", t.isApproved(mode: .always, viewer: pv))

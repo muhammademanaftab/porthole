@@ -222,9 +222,12 @@ public struct WholeMacApprovals: Equatable, Sendable {
         return gone
     }
 
-    public mutating func revoke(_ key: String) {
-        granted.remove(key)
-        pending[key] = nil
+    public mutating func revokeUnpaired(isPaired: (String) -> Bool) {
+        let device = "device:"
+        for key in granted.union(pending.keys) where key.hasPrefix(device) && !isPaired(String(key.dropFirst(device.count))) {
+            granted.remove(key)
+            pending[key] = nil
+        }
     }
 
     public mutating func reset() {

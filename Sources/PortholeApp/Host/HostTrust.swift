@@ -81,6 +81,7 @@ final class HostTrust: NSObject, RoomDelegate {
 
     private func removeUnpaired() {
         guard let host else { return }
+        host.wholeMac.approvals.revokeUnpaired(isPaired: store.isPaired)
         let ids = revokedIdentities(host.room.remoteParticipants.keys.map(\.stringValue), isPaired: store.isPaired)
         guard !ids.isEmpty else { return }
         Task { await host.updateTrackPermissions() }
