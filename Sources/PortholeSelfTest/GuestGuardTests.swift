@@ -123,6 +123,7 @@ private func injectedClickTests() {
         ("force quit", 53, [.command, .option]), ("Mission Control", 126, ctrl), ("a space", 124, ctrl), ("desktop 2", 19, ctrl),
         ("screenshot", 21, [.command, .shift]), ("lock screen", 12, [.command, .control]), ("log out", 12, [.command, .shift]),
         ("menu bar focus", 120, ctrl), ("the Dock", 2, [.command, .option]), ("the Mission Control key", 160, []), ("show desktop", 103, []),
+        ("the Spotlight key", 129, []), ("special key 176", 176, []), ("special key 177", 177, []), ("special key 178", 178, []), ("the Globe key", 179, []),
     ]
     for (name, code, mods) in blocked { check("guest keys: \(name) is a system shortcut", GuestKeys.isSystemShortcut(code: code, mods: mods)) }
     let allowed: [(String, UInt16, Modifiers)] = [

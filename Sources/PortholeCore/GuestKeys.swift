@@ -7,7 +7,7 @@ public enum GuestKeys {
     static let arrows: Set<UInt16> = [123, 124, 125, 126]
     static let digits: Set<UInt16> = [18, 19, 20, 21, 23, 22, 26, 28, 25, 29]
     static let functionKeys: Set<UInt16> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
-    static let systemKeys: Set<UInt16> = [160, 131, 130]
+    static let systemKeys: Set<UInt16> = [129, 130, 131, 160, 176, 177, 178, 179]
     static let q: UInt16 = 12
     static let d: UInt16 = 2
     static let v: UInt16 = 9

@@ -40,7 +40,7 @@ public enum MouseMapping {
     static func isOther(_ btn: Int) -> Bool { (2...31).contains(btn) }
 
     public static func number(_ m: Message) -> Int {
-        let btn = m.btn ?? 0
+        let btn = min(max(m.btn ?? 0, 0), 31)
         guard btn == 2, let code = m.code, isOther(Int(code)) else { return btn }
         return Int(code)
     }

@@ -79,6 +79,11 @@ func mouseTests() {
     odd.btn = 2; odd.code = 500
     expect("mouse button: an impossible number stays the middle button", MouseMapping.number(odd), 2)
     odd.btn = nil; odd.code = nil
+    var press = Message(.mouse)
+    press.btn = Int.max
+    expect("mouse button: a number above 31 becomes 31", MouseMapping.number(press), 31)
+    press.btn = -5
+    expect("mouse button: one below 0 becomes 0", MouseMapping.number(press), 0)
     expect("mouse button: none given is left", MouseMapping.number(odd), 0)
     for (kind, want) in [(Message.MouseKind.down, CGEventType.otherMouseDown), (.up, .otherMouseUp), (.drag, .otherMouseDragged), (.move, .mouseMoved)] {
         expect("mouse event: \(kind.rawValue) with the back button", MouseMapping.eventType(kind, button: 3), want)
