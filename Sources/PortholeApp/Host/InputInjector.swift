@@ -2,6 +2,11 @@ import AppKit
 import ApplicationServices
 import PortholeCore
 
+struct GuestWindows {
+    var family: () -> Set<UInt32>
+    var refresh: () -> Void
+}
+
 @MainActor
 final class InputInjector {
     private let source: CGEventSource? = PortholeEventTag.source()
@@ -19,18 +24,18 @@ final class InputInjector {
         _ = AXIsProcessTrustedWithOptions([key: true] as CFDictionary)
     }
 
-    func handle(_ m: Message, from who: String, guest companions: Set<UInt32>? = nil) {
+    func handle(_ m: Message, from who: String, guest: GuestWindows? = nil) {
         guard let id = m.win, let live = LiveWindow.lookup(id) else { return }
         let focus: () -> Void = { [weak self] in self?.focus(id: id, live: live) }
-        if let companions, m.t == .key || m.t == .text, !guestMayType(m, from: who, id: id, live: live, family: companions, focus: focus) { return }
-        let target: ((CGPoint) -> GuestPointer.Target)? = companions.map { companions in
-            { Self.target(at: $0, window: id, owner: live.pid, companions: companions) }
+        if let guest, m.t == .key || m.t == .text, !guestMayType(m, from: who, id: id, live: live, windows: guest, focus: focus) { return }
+        let target: ((CGPoint) -> GuestPointer.Target)? = guest.map { guest in
+            { Self.target(at: $0, window: id, owner: live.pid, companions: guest.family()) }
         }
         switch m.t {
-        case .mouse: mouse(m, from: who, window: id, bounds: live.bounds, focus: focus, target: target)
+        case .mouse: mouse(m, from: who, window: id, bounds: live.bounds, focus: focus, target: target, refresh: guest?.refresh ?? {})
         case .scroll: scroll(m, bounds: live.bounds, target: target)
-        case .key: key(m, from: who, window: id, guest: companions != nil, focus: companions == nil ? focus : {})
-        case .text: text(m, focus: companions == nil ? focus : {})
+        case .key: key(m, from: who, window: id, guest: guest != nil, focus: guest == nil ? focus : {})
+        case .text: text(m, focus: guest == nil ? focus : {})
         case .resize: break
         default: break
         }
@@ -63,7 +68,8 @@ final class InputInjector {
     }
 
     private func guestPoint(_ kind: Message.MouseKind, at p: CGPoint, button: HeldInput.Item, from who: String, window id: UInt32,
-                            target: (CGPoint) -> GuestPointer.Target, focus: () -> Void) -> CGPoint? {
+                            target: (CGPoint) -> GuestPointer.Target, refresh: () -> Void, focus: () -> Void) -> CGPoint? {
+        if kind == .down, target(p) == .elsewhere { refresh() }
         if kind == .down, target(p) != .companion { guestRaise(focus) { target(p) != .elsewhere } }
         let pressedElsewhere = (kind == .drag || kind == .up) && held.window(of: button, by: who) != id
         let landed = GuestPointer.point(kind, at: p, allowed: !pressedElsewhere && target(p) != .elsewhere, last: held.point(of: button, by: who))
@@ -71,10 +77,10 @@ final class InputInjector {
         return landed
     }
 
-    private func guestMayType(_ m: Message, from who: String, id: UInt32, live: LiveWindow, family: Set<UInt32>, focus: () -> Void) -> Bool {
+    private func guestMayType(_ m: Message, from who: String, id: UInt32, live: LiveWindow, windows: GuestWindows, focus: () -> Void) -> Bool {
         if m.t == .key, let code = m.code {
             if m.down == false { return held.isHeld(.key(code), by: who) }
-            if Modifiers.flagKeyCodes.contains(code) { return hasKeyboard(id, owner: live.pid, family: family) }
+            if Modifiers.flagKeyCodes.contains(code) { return hasKeyboard(id, owner: live.pid, family: windows.family()) }
             let mods = Modifiers(rawValue: m.mods ?? 0).union(held.modifiers())
             if GuestKeys.isSystemShortcut(code: code, mods: mods) {
                 Log.info("input: dropped a system shortcut from a share-link guest (key \(code))", .trust)
@@ -85,9 +91,11 @@ final class InputInjector {
                 return false
             }
         }
-        if hasKeyboard(id, owner: live.pid, family: family) { return true }
+        if hasKeyboard(id, owner: live.pid, family: windows.family()) { return true }
+        windows.refresh()
+        if hasKeyboard(id, owner: live.pid, family: windows.family()) { return true }
         guestRaise(focus)
-        let ok = hasKeyboard(id, owner: live.pid, family: family)
+        let ok = hasKeyboard(id, owner: live.pid, family: windows.family())
         if !ok { Log.debug("input: dropped a guest's typing because window \(id) doesn't have the keyboard") }
         return ok
     }
@@ -128,12 +136,13 @@ final class InputInjector {
     }
 
     private func mouse(_ m: Message, from who: String, window id: UInt32, bounds: CGRect, focus: () -> Void,
-                       target: ((CGPoint) -> GuestPointer.Target)? = nil) {
+                       target: ((CGPoint) -> GuestPointer.Target)? = nil, refresh: () -> Void = {}) {
         var p = globalPoint(nx: m.x ?? 0.5, ny: m.y ?? 0.5, windowBounds: bounds)
         let btn = MouseMapping.number(m)
         let kind = m.kind ?? .move
         if let target {
-            guard let landed = guestPoint(kind, at: GuestPointer.inside(p, bounds), button: .button(btn), from: who, window: id, target: target, focus: focus) else { return }
+            guard let landed = guestPoint(kind, at: GuestPointer.inside(p, bounds), button: .button(btn), from: who, window: id, target: target,
+                                          refresh: refresh, focus: focus) else { return }
             p = landed
         }
         if kind != .move, WholeMac.blocksInjectedClick(at: p, guarded: WholeMacPrompt.guarded + GuardedPanel.visibleFrames()) {

@@ -288,7 +288,9 @@ final class HostRoom: NSObject, RoomDelegate {
             }
             guard let id = m.win, registry.acceptsInput(id, from: who) else { return }
             if WholeMac.isScreen(id) { screenInput(m, id, from: who); return }
-            input.handle(m, from: who, guest: guest.map { _ in guestFamilies.members(of: id) })
+            input.handle(m, from: who, guest: guest.map { _ in
+                GuestWindows(family: { [weak self] in self?.guestFamilies.members(of: id) ?? [] }, refresh: { [weak self] in self?.refreshGuestFamily(of: id) })
+            })
             sessions[id]?.noteInput()
             await warnIfLocked(who)
             if m.t == .resize {
@@ -338,7 +340,7 @@ final class HostRoom: NSObject, RoomDelegate {
         let companion = parentOfCompanion != nil
         let offered = parentOfCompanion.map { tracker.mayOpen(id, by: who, parentViewers: registry.viewers[$0] ?? []) } ?? false
         guard !companion || offered || named else { return }
-        if tracker.wasCompanion(id) {
+        if tracker.wasCompanion(id), !named {
             var reply = Message(.error); reply.win = id; reply.msg = "That dialog has closed."
             await send(reply, to: who)
             return
@@ -394,7 +396,7 @@ final class HostRoom: NSObject, RoomDelegate {
                 }
                 session.onClosed = { [weak self] in Task { await self?.windowClosed(id) } }
                 sessions[id] = session
-                if !companion {
+                if !companion || named {
                     let attached = session.pid.map { AXWindows.attachedWindowIDs(parent: id, pid: $0) } ?? []
                     baselines[id] = Self.onScreenWindowIDs().subtracting(attached)
                 }
@@ -485,6 +487,16 @@ final class HostRoom: NSObject, RoomDelegate {
         return info.compactMap(WindowSnapshot.init(cgInfo:))
     }
 
+    private static func onScreenWindowsWithBundles() -> [WindowSnapshot] {
+        var bundles: [Int32: String?] = [:]
+        return onScreenWindows().map { w in
+            var w = w
+            if bundles[w.pid] == nil { bundles[w.pid] = .some(NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier) }
+            w.bundle = bundles[w.pid] ?? nil
+            return w
+        }
+    }
+
     private func pollCompanions() {
         input.releaseKeysWithoutKeyboard(of: GuestIdentity.isGuest, family: guestFamilies.members)
         let parents = parentIDs.filter { registry.live.contains($0) }
@@ -496,13 +508,7 @@ final class HostRoom: NSObject, RoomDelegate {
             if !actions.isEmpty { Task { await self.apply(actions) } }
             return
         }
-        var bundles: [Int32: String?] = [:]
-        let windows = Self.onScreenWindows().map { w -> WindowSnapshot in
-            var w = w
-            if bundles[w.pid] == nil { bundles[w.pid] = .some(NSRunningApplication(processIdentifier: w.pid)?.bundleIdentifier) }
-            w.bundle = bundles[w.pid] ?? nil
-            return w
-        }
+        let windows = Self.onScreenWindowsWithBundles()
         let byID = Dictionary(windows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let familiesBefore = guestFamilies
@@ -533,8 +539,20 @@ final class HostRoom: NSObject, RoomDelegate {
         }
     }
 
+    private func refreshGuestFamily(of id: UInt32) {
+        let start = ProcessInfo.processInfo.systemUptime
+        guard guestPaces[id, default: GuestPace()].mayWork(now: start) else { return }
+        let windows = Self.onScreenWindowsWithBundles()
+        let before = guestFamilies
+        if let w = windows.first(where: { $0.id == id }) {
+            findGuestFamily(of: w, among: windows, appActive: w.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier)
+        }
+        guestPaces[id, default: GuestPace()].worked(from: start, to: ProcessInfo.processInfo.systemUptime)
+        if guestFamilies != before { Task { await updateTrackPermissions() } }
+    }
+
     private func findGuestFamily(of parent: WindowSnapshot, among windows: [WindowSnapshot], appActive: Bool) {
-        let baseline = baselines[parent.id] ?? []
+        let baseline = baselines[parent.id] ?? tracker.parent(of: parent.id).flatMap { baselines[$0] } ?? []
         let suspects = GuestFamily.suspects(of: parent, among: windows, baseline: baseline)
         guard !suspects.isEmpty else { guestFamilies.set([], of: parent.id); return }
         let start = ProcessInfo.processInfo.systemUptime
@@ -557,6 +575,7 @@ final class HostRoom: NSObject, RoomDelegate {
                 if let v = registry.windowClosed(id) { viewers.formUnion(v) }
                 if let session = sessions.removeValue(forKey: id) {
                     viewerPrefs[id] = nil
+                    baselines[id] = nil
                     input.forget(id)
                     await session.stop(in: room)
                     if sessions.isEmpty { stage.becameEmpty() }
