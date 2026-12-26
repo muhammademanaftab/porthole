@@ -92,12 +92,26 @@ test('a password link opened in a tab that already shows the page is used', () =
   }
 });
 
+const pasteSource = html.match(/^window\.addEventListener\('paste', (e => \{[\s\S]*?^\})\);$/m)[1];
+const pasteInto = (page, text) => new Function('page', `with (page) { return (${pasteSource}); }`)(page)({ preventDefault() {}, clipboardData: { getData: () => text } });
+
+test('holding Ctrl+V sends the text once and pastes every time', async () => {
+  const sent = [], keys = [];
+  const page = { showing: () => true, allowed: () => true, clip: core.createClipboard(), guest: null, PC: core, winId: 101, order: core.createSequence(), toast() {}, showClip() {},
+    setTimeout: (f) => f(), send: (m) => keys.push(m), room: { localParticipant: { sendText: async (t) => { sent.push(t); } } } };
+  for (let i = 0; i < 3; i++) pasteInto(page, 'hello');
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, ['hello']);
+  assert.equal(keys.length, 3 * core.pasteKeys(101).length);
+});
+
 test('a paste that is too big says so, others do not', async () => {
-  const source = html.match(/^window\.addEventListener\('paste', (e => \{[\s\S]*?^\})\);$/m)[1];
   for (const [text, guest, told] of [['é'.repeat(600000), null, true], ['é'.repeat(600000), {}, true], ['short', null, false], ['', null, false], ['', {}, false]]) {
     const toasts = [];
-    const page = { showing: () => true, allowed: () => true, clip: core.createClipboard(), guest, PC: core, order: { wait() {} }, toast: (t) => toasts.push(t) };
-    new Function('page', `with (page) { return (${source}); }`)(page)({ preventDefault() {}, clipboardData: { getData: () => text } });
+    const page = { showing: () => true, allowed: () => true, clip: core.createClipboard(), guest, PC: core, winId: 101, order: core.createSequence(), toast: (t) => toasts.push(t),
+      showClip() {}, setTimeout: (f) => f(), send() {}, room: { localParticipant: { sendText: async () => {} } } };
+    pasteInto(page, text);
+    await new Promise(setImmediate);
     assert.equal(toasts.length, told ? 1 : 0);
     if (told) assert.match(toasts[0], /too long.*1 MB/);
   }

@@ -719,8 +719,10 @@ window.addEventListener('paste', e => {
   if (!showing() || !allowed()) return;
   e.preventDefault();
   const text = e.clipboardData.getData('text');
-  const out = clip.paste(text, !!guest);
   order.wait(async () => {
+    const out = clip.paste(text, !!guest);
+    if (text && !out.text && !out.keys) toast('That text is too long to paste. The limit is 1 MB.', true);
+    if (out.unsure) toast('Pasted what the Mac copied. To paste from this computer, click "Copy here", then copy your text again.', true);
     if (out.text) {
       await room.localParticipant.sendText(text, { topic: PC.CLIP_TOPIC, destinationIdentities: ['host'] });
       clip.sent(text);
@@ -729,8 +731,6 @@ window.addEventListener('paste', e => {
     showClip();
     if (out.keys) for (const m of PC.pasteKeys(winId)) send(m);
   });
-  if (text && !out.text && !out.keys) toast('That text is too long to paste. The limit is 1 MB.', true);
-  if (out.unsure) toast('Pasted what the Mac copied. To paste from this computer, click "Copy here", then copy your text again.', true);
 });
 
 if (PC.isScreenId(winId)) $('fit').hidden = true;
