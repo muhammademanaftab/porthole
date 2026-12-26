@@ -623,6 +623,11 @@ test('index.html opens its window again whenever the host may be a new one', () 
   assert.equal(html.match(/room\.on\(LK\.RoomEvent\.Track/g).length, 4);
 });
 
+test('index.html asks for its window again when a reconnect ends before the first picture', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  assert.ok(html.includes('if (firstFrame) overlay(null); else openWindow(winId);'));
+});
+
 test('index.html shows its message part whenever it has a message, so early errors are seen too', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const overlay = html.match(/^function overlay\(kind, why\) \{[\s\S]*?^\}/m)[0];

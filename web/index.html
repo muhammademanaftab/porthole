@@ -261,7 +261,8 @@ async function connect(pw) {
     if (hostArrived(room.remoteParticipants.get('host')) || !hostP) return;
     setLink(null);
     releaseHeld();
-    if (phase === 'reconnecting') overlay(firstFrame ? null : 'opening');
+    if (phase !== 'reconnecting') return;
+    if (firstFrame) overlay(null); else openWindow(winId);
   });
   room.on(LK.RoomEvent.ParticipantConnected, hostArrived);
   room.on(LK.RoomEvent.ParticipantDisconnected, hostLeft);
