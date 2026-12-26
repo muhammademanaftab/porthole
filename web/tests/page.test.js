@@ -20,3 +20,40 @@ test('a window page keeps asking for the list until it comes, because the host m
     assert.deepEqual(asked, winId ? ['open', 'list until answered'] : ['list until answered']);
   }
 });
+
+function refreshPage(state) {
+  const page = { winId: null, listed: false, loaded: true, listError: null, hostP: null, windows: [], reloads: 0, asked: 0, shown: [], fetch: null,
+    live: () => false, reachable: false, location: { reload() { page.reloads++; } }, render() { page.shown.push(page.listError); }, send() { page.asked++; }, ...state };
+  page.PC = { RETRY: core.RETRY, hostReachable: async () => page.reachable, retry: (fn, done, every, times) => core.retry(fn, done, every, times, async () => {}) };
+  page.requestList = pagePart('requestList', page);
+  page.refresh = pagePart('refresh', page);
+  return page;
+}
+
+test('Refresh without a connection connects again if the Mac answers, and otherwise still tells what is wrong', async () => {
+  const page = refreshPage({ listError: 'This link has expired.', loaded: false });
+  await page.refresh();
+  assert.deepEqual([page.reloads, page.asked, page.listError, page.shown.at(-1)], [0, 0, 'This link has expired.', 'This link has expired.']);
+  page.reachable = true;
+  await page.refresh();
+  assert.deepEqual([page.reloads, page.asked], [1, 0]);
+});
+
+test('Refresh while the host is not in the room keeps the message', async () => {
+  const page = refreshPage({ live: () => true, listError: 'The host is not in the room.', loaded: false, reachable: true });
+  await page.refresh();
+  assert.deepEqual([page.reloads, page.asked, page.shown.at(-1)], [0, 0, 'The host is not in the room.']);
+});
+
+test('a host that never answers for its windows gets a message instead of an endless wait', async () => {
+  const page = refreshPage({ live: () => true, hostP: {} });
+  await page.refresh();
+  assert.equal(page.asked, core.RETRY.list.times);
+  assert.match(page.shown.at(-1), /did not answer/);
+  const told = refreshPage({ live: () => true, hostP: {}, send() { told.listError = "Can't list windows."; } });
+  await told.refresh();
+  assert.equal(told.listError, "Can't list windows.");
+  const open = refreshPage({ winId: 101, live: () => true, hostP: {}, loaded: false });
+  await open.requestList();
+  assert.equal(open.listError, null);
+});

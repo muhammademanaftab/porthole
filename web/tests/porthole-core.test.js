@@ -591,7 +591,8 @@ test('index.html probes the host before reloading and keeps retrying when connec
   assert.match(html, /PC\.nextReconnectAttempt\(sessionStorage\.getItem\('reconnects'\), upForMs\)/);
   assert.match(html, /if \(sessionStorage\.getItem\('reconnects'\)\) scheduleReconnect\(0, 0\);\s+else if \(share\)[^\n]*\n\s+else showPassword/);
   const reloads = html.split('\n').filter(l => l.includes('location.reload()'));
-  assert.equal(reloads.length, 2);
+  assert.equal(reloads.length, 3);
+  assert.equal(reloads.filter(l => l.includes('await PC.hostReachable(fetch)')).length, 2);
   assert.ok(reloads.some(l => l.includes("$('oretry').addEventListener('click'")));
   assert.ok(html.indexOf('connectedAt = Date.now()') > html.indexOf('await room.connect(url, token'));
 });

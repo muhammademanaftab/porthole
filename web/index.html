@@ -303,9 +303,13 @@ function hostLeft(p) {
   if (winId) overlay('reconnecting');
 }
 
-function requestList() {
+async function requestList() {
   listed = false;
-  PC.retry(() => send({ t: 'list' }), () => listed, PC.RETRY.list.every, PC.RETRY.list.times);
+  await PC.retry(() => send({ t: 'list' }), () => listed, PC.RETRY.list.every, PC.RETRY.list.times);
+  if (listed || loaded || listError || winId) return;
+  loaded = windows.length > 0;
+  listError = 'The host did not answer. It may be busy or asleep. Refresh to try again.';
+  render();
 }
 
 function onData(payload, participant, kind, topic) {
@@ -455,9 +459,12 @@ function paintCard(id) {
   if (a && w) fillCard(a, w);
 }
 
-function refresh() {
+async function refresh() {
+  const before = { loaded, listError };
   loaded = false; listError = null; render();
-  requestList();
+  if (live() && hostP) { await requestList(); return; }
+  if (!live() && await PC.hostReachable(fetch)) { location.reload(); return; }
+  loaded = before.loaded; listError = before.listError; render();
 }
 $('refresh').addEventListener('click', refresh);
 $('q').addEventListener('input', e => { query = e.target.value; render(); });
