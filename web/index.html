@@ -751,6 +751,7 @@ function connectFailed(err) {
 if (share) $('back').href = $('oback').href = PC.guestPickerLink(share);
 const inAddress = share ? null : PC.passwordInAddress(location.search, location.hash);
 if (inAddress) { sessionStorage.setItem('pw', inAddress.pw); history.replaceState(null, '', inAddress.clean); }
+window.addEventListener('hashchange', () => { if (!share && PC.passwordInAddress('', location.hash)) location.reload(); });
 const pw = share ? null : sessionStorage.getItem('pw');
 if (share || pw) connect(pw).catch(connectFailed); else showPassword();
 </script>

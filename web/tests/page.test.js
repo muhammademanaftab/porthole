@@ -73,3 +73,13 @@ test('a duplicated tab of a guest gets its own client id, a reloaded one keeps i
   const reloaded = tab(first.store);
   assert.equal(reloaded.cid, first.cid);
 });
+
+test('a password link opened in a tab that already shows the page is used', () => {
+  const listener = html.match(/^window\.addEventListener\('hashchange', (.*)\);$/m);
+  assert.ok(listener, 'listens for a changed address');
+  for (const [share, hash, reloads] of [[null, '#pw=a%2Bb', 1], [null, '#other', 0], ['tok', '#pw=a', 0]]) {
+    let count = 0;
+    new Function('share', 'location', 'PC', `return (${listener[1]});`)(share, { search: '', hash, reload: () => count++ }, core)();
+    assert.equal(count, reloads, hash);
+  }
+});
