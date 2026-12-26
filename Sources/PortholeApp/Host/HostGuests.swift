@@ -248,7 +248,7 @@ final class GuestAskPanel: GuardedPanel {
         icon.contentTintColor = .controlAccentColor
         let head = NSTextField(wrappingLabelWithString: "A guest wants to control \(link.isPicker ? "this Mac's shared windows" : "“\(link.label)”")")
         head.font = .boldSystemFont(ofSize: 13)
-        let body = NSTextField(wrappingLabelWithString: "They opened a share link (\(link.id), \(link.accessLabel.lowercased())). Allow lets them type and click in it until they leave. To let guests control without asking, make a link that says they may type and click, and turn on Allow Remote Control in the menu.")
+        let body = NSTextField(wrappingLabelWithString: "They opened a share link (\(link.id), \(link.accessLabel.lowercased())). Allow lets them type and click in it until they leave. They can also choose Paste in the window's own menus and see what you last copied. To let guests control without asking, make a link that says they may type and click, and turn on Allow Remote Control in the menu.")
         body.font = .systemFont(ofSize: 11)
         body.textColor = .secondaryLabelColor
         let deny = ClickAction { answer(false) }
@@ -310,7 +310,7 @@ final class ShareWindowPanel: GuardedPanel {
             [Form.label("Link works for:"), expiry],
             [NSView(), make],
         ])
-        let intro = Form.note("Anyone with the link can watch in a browser, from this Wi-Fi or your tailnet, without the password. A link never pairs a Mac and shows only what it shares. A guest with control is never sent what you copy and can't paste it with the usual paste keys, but a Paste command in the window's own menus still can. Revoke it any time in Shared Links….", width: 470)
+        let intro = Form.note("Anyone with the link can watch in a browser, from this Wi-Fi or your tailnet, without the password. A link never pairs a Mac and shows only what it shares. A guest with control is never sent what you copy and can't paste it with the usual paste keys, but can still choose Paste in the window's own menus and see what you last copied. Revoke it any time in Shared Links….", width: 470)
         let root = NSStackView(views: [intro, grid, result])
         root.orientation = .vertical
         root.alignment = .leading
