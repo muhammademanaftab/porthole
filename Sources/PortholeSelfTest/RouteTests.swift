@@ -362,11 +362,15 @@ func connectFailureTests() {
     expect("connect failure: these two offer to pair again", (all + [.unpaired("no")]).filter(\.needsPairing), [.unproven("Mini"), .unpaired("no")])
     let forwarded = ConnectFailure.forwarded("Mini").localizedDescription
     check("connect failure: a forwarded address suggests Tailscale and not pairing", forwarded.contains("Tailscale") && forwarded.contains("forwards") && !forwarded.contains("pair again"))
-    expect("token failure: a 403 from the host is a refusal", ConnectFailure(tokenReply: .refused("wrong"), status: 403, label: "Mini"), .refused("wrong"))
-    expect("token failure: no longer paired", ConnectFailure(tokenReply: .unpaired("gone"), status: 403, label: "Mini"), .unpaired("gone"))
-    expect("token failure: an answer that isn't sealed for us is unproven", ConnectFailure(tokenReply: .refused("x"), status: 200, label: "Mini"), .unproven("Mini"))
-    expect("token failure: a pause says how long", ConnectFailure(tokenReply: .refused("Try again in 2 minutes."), status: 429, label: "Mini"), .paused("Try again in 2 minutes."))
-    expect("token failure: any other status", ConnectFailure(tokenReply: .refused("x"), status: 500, label: "Mini"), .answered("Mini", 500))
+    expect("token failure: a 403 from the host is a refusal", ConnectFailure(tokenReply: .refused("wrong"), status: 403, label: "Mini", paired: false), .refused("wrong"))
+    expect("token failure: no longer paired", ConnectFailure(tokenReply: .unpaired("gone"), status: 403, label: "Mini", paired: true), .unpaired("gone"))
+    for status in [401, 403] {
+        expect("token failure: a paired Mac refused with \(status) and no word about its pairing is unproven",
+               ConnectFailure(tokenReply: .refused("wrong"), status: status, label: "Mini", paired: true), .unproven("Mini"))
+    }
+    expect("token failure: an answer that isn't sealed for us is unproven", ConnectFailure(tokenReply: .refused("x"), status: 200, label: "Mini", paired: false), .unproven("Mini"))
+    expect("token failure: a pause says how long", ConnectFailure(tokenReply: .refused("Try again in 2 minutes."), status: 429, label: "Mini", paired: false), .paused("Try again in 2 minutes."))
+    expect("token failure: any other status", ConnectFailure(tokenReply: .refused("x"), status: 500, label: "Mini", paired: false), .answered("Mini", 500))
     expect("connect label: a name with its address", connectLabel(name: "Studio", address: "100.101.102.103"), "Studio (100.101.102.103)")
     expect("connect label: no name, or the same", [connectLabel(name: nil, address: "mini.local"), connectLabel(name: "mini.local", address: "mini.local")], ["mini.local", "mini.local"])
 }

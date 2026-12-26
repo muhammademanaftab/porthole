@@ -240,14 +240,14 @@ public enum ConnectFailure: LocalizedError, Equatable, Sendable {
     case refused(String)
     case unpaired(String)
 
-    public init(tokenReply: TokenReply, status: Int, label: String) {
+    public init(tokenReply: TokenReply, status: Int, label: String, paired: Bool) {
         switch tokenReply {
         case .unpaired(let why): self = .unpaired(why)
         case .ok: self = .unproven(label)
         case .refused(let why):
             switch status {
             case 200: self = .unproven(label)
-            case 401, 403: self = .refused(why)
+            case 401, 403: self = paired ? .unproven(label) : .refused(why)
             case 429: self = .paused(why)
             default: self = .answered(label, status)
             }
