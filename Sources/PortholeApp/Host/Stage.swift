@@ -144,7 +144,7 @@ final class Stage {
     static let fullscreenPolicy = FullscreenPolicy(environment: ProcessInfo.processInfo.environment)
 
     func leaveFullscreen(_ id: UInt32) async -> Bool {
-        guard let live = LiveWindow.lookup(id) else { return true }
+        guard let live = windowSnapshot(id) else { return true }
         guard let w = AXWindows.window(id: id, pid: live.pid) else {
             Log.info("fullscreen: window \(id) of pid \(live.pid) has no accessibility element")
             return true
