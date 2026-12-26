@@ -35,9 +35,11 @@ enum WindowParents {
               let result = calls.query(calls.connection(), ids.map { NSNumber(value: $0) } as CFArray, Int32(ids.count))?.takeRetainedValue(),
               let windows = calls.copy(result)?.takeRetainedValue() else { return [:] }
         var parents: [UInt32: UInt32] = [:]
-        while calls.advance(windows) {
-            let parent = calls.parent(windows)
-            if parent != 0 { parents[calls.window(windows)] = parent }
+        withExtendedLifetime(result) {
+            while calls.advance(windows) {
+                let parent = calls.parent(windows)
+                if parent != 0 { parents[calls.window(windows)] = parent }
+            }
         }
         return parents
     }
