@@ -94,3 +94,15 @@ test('a paste that is too big says so, others do not', async () => {
     if (told) assert.match(toasts[0], /too long.*1 MB/);
   }
 });
+
+test('Back and Forward on the black bar beside the picture do not leave the page', () => {
+  for (const kind of ['pointerdown', 'pointerup']) {
+    const source = html.match(new RegExp(`^video\\.addEventListener\\('${kind}', (e => \\{[\\s\\S]*?^\\})\\);$`, 'm'))[1];
+    for (const [button, mayInput, kept] of [[3, true, true], [4, true, true], [0, true, false], [3, false, false]]) {
+      let prevented = false;
+      const page = { unlockSound() {}, viewOnly() {}, showing: () => true, allowed: () => mayInput, geom() {}, sendMouse() {}, pointer: { down: () => [], up: () => [] }, performance };
+      new Function('page', `with (page) { return (${source}); }`)(page)({ button, preventDefault: () => { prevented = true; } });
+      assert.equal(prevented, kept, `${kind} of button ${button}`);
+    }
+  }
+});

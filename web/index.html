@@ -651,11 +651,13 @@ function sendMouse(out, e) {
 video.addEventListener('pointerdown', e => {
   unlockSound();
   if (!allowed()) { viewOnly(); return; }
+  if (e.button > 2) e.preventDefault();
   const out = pointer.down(e, geom(), performance.now()); if (!out.length) return;
   video.focus();
   sendMouse(out, e);
 });
 video.addEventListener('pointerup', e => {
+  if (e.button > 2 && allowed()) e.preventDefault();
   if (showing() && allowed()) sendMouse(pointer.up(e, geom()), e);
   if (e.pointerType === 'touch') toggleBar();
 });
