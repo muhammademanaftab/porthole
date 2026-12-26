@@ -23,6 +23,37 @@ public struct WindowSnapshot: Equatable, Sendable {
     }
 }
 
+public struct WindowTree: Equatable, Sendable {
+    public private(set) var windows: [WindowSnapshot]
+    public private(set) var parents: [UInt32: UInt32] = [:]
+
+    public init(onScreen: [WindowSnapshot], parents ask: ([UInt32]) -> [UInt32: UInt32], lookup: (UInt32) -> WindowSnapshot?) {
+        windows = onScreen
+        var known = Set(onScreen.map(\.id))
+        var asked = onScreen.map(\.id)
+        while !asked.isEmpty {
+            let found = ask(asked)
+            parents.merge(found) { _, new in new }
+            let hidden = Set(found.values).subtracting(known).sorted().compactMap(lookup)
+            windows += hidden
+            asked = hidden.map(\.id)
+            known.formUnion(asked)
+        }
+    }
+
+    public var ids: Set<UInt32> { Set(windows.map(\.id)) }
+
+    public func opener(of menu: UInt32) -> UInt32? {
+        var at = menu
+        for _ in windows {
+            guard let up = parents[at] else { return nil }
+            guard windows.first(where: { $0.id == up })?.layer == GuestPointer.menuLayer else { return up }
+            at = up
+        }
+        return at
+    }
+}
+
 public enum CompanionRules {
     public static let settingKey = "showDialogsAsWindows"
     public static let envKey = "PORTHOLE_COMPANIONS"
@@ -115,18 +146,22 @@ public struct WindowFacts: Equatable, Sendable {
 }
 
 public enum GuestFamily {
-    public static func suspects(of parent: WindowSnapshot, among windows: [WindowSnapshot], baseline: Set<UInt32>) -> [WindowSnapshot] {
-        CompanionRules.candidates(of: parent, among: windows, baseline: baseline, excluded: [], appActive: true, isDialog: { _ in true })
+    public static func suspects(of parent: WindowSnapshot, in tree: WindowTree, baseline: Set<UInt32>) -> [WindowSnapshot] {
+        CompanionRules.candidates(of: parent, among: tree.windows, baseline: baseline, excluded: [], appActive: true, isDialog: { _ in true })
     }
 
-    public static func members(of parent: WindowSnapshot, among windows: [WindowSnapshot], baseline: Set<UInt32>,
+    public static func members(of parent: WindowSnapshot, in tree: WindowTree, baseline: Set<UInt32>,
                                facts: [UInt32: WindowFacts], attached: Set<UInt32>, appActive: Bool) -> Set<UInt32> {
-        let members = suspects(of: parent, among: windows, baseline: baseline).filter { c in
+        let suspects = suspects(of: parent, in: tree, baseline: baseline)
+        var family = Set<UInt32>()
+        func joins(_ c: WindowSnapshot) -> Bool {
             if attached.contains(c.id) { return true }
+            if let up = tree.parents[c.id], up != parent.id, !family.contains(up) { return false }
             guard c.pid == parent.pid else { return isPanel(c.owner, of: parent.owner, appActive: appActive) }
             return facts[parent.id] != nil && belongs(facts[c.id], layer: c.layer)
         }
-        return Set(members.map(\.id))
+        while let next = suspects.first(where: { !family.contains($0.id) && joins($0) }) { family.insert(next.id) }
+        return family
     }
 
     private static func isPanel(_ service: String, of app: String, appActive: Bool) -> Bool {

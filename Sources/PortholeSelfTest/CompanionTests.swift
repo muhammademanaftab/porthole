@@ -165,7 +165,10 @@ func guestFamilyTests() {
     func family(_ c: WindowSnapshot, _ facts: WindowFacts?, attached: Set<UInt32> = [], baseline: Set<UInt32> = [10], active: Bool = true) -> Set<UInt32> {
         var known = [UInt32(10): document]
         known[c.id] = facts
-        return GuestFamily.members(of: parent, among: [c, parent], baseline: baseline, facts: known, attached: attached, appActive: active)
+        return GuestFamily.members(of: parent, in: tree([c, parent]), baseline: baseline, facts: known, attached: attached, appActive: active)
+    }
+    func tree(_ windows: [WindowSnapshot], _ parents: [UInt32: UInt32] = [:], hidden: [WindowSnapshot] = []) -> WindowTree {
+        WindowTree(onScreen: windows, parents: { ids in parents.filter { ids.contains($0.key) } }, lookup: { id in hidden.first { $0.id == id } })
     }
     func facts(_ subrole: String?, modal: Bool = false, close: Bool = false, mini: Bool = false, document: Bool = false) -> WindowFacts {
         WindowFacts(subrole: subrole, modal: modal, closeButton: close, minimizable: mini, document: document)
@@ -203,11 +206,35 @@ func guestFamilyTests() {
 
     let all = [over(11), over(12, layer: 25), parent]
     expect("guest family: an app that doesn't answer has none",
-           GuestFamily.members(of: parent, among: all, baseline: [10], facts: [:], attached: [], appActive: true), [])
+           GuestFamily.members(of: parent, in: tree(all), baseline: [10], facts: [:], attached: [], appActive: true), [])
     expect("guest family: nor one that doesn't list the shared window itself",
-           GuestFamily.members(of: parent, among: all, baseline: [10], facts: [11: dialog], attached: [], appActive: true), [])
+           GuestFamily.members(of: parent, in: tree(all), baseline: [10], facts: [11: dialog], attached: [], appActive: true), [])
     expect("guest family: the app is asked only about its own new windows and panels",
-           GuestFamily.suspects(of: parent, among: [over(9), over(11), over(13, pid: 200, owner: "Mail"), parent], baseline: [9, 10]).map(\.id), [11])
+           GuestFamily.suspects(of: parent, in: tree([over(9), over(11), over(13, pid: 200, owner: "Mail"), parent]), baseline: [9, 10]).map(\.id), [11])
+
+    let hiddenAlert = over(31, layer: 8), glass = over(32, layer: 8)
+    let drawn = tree([glass, parent], [32: 31], hidden: [hiddenAlert])
+    expect("window tree: a window that only its parent link names is added", drawn.ids, [10, 31, 32])
+    expect("window tree: also the parent of that one", tree([glass, parent], [32: 31, 31: 30], hidden: [hiddenAlert, over(30)]).ids, [10, 30, 31, 32])
+    expect("window tree: one that can't be looked up is left out", tree([glass, parent], [32: 31]).ids, [10, 32])
+    func drawnFamily(_ facts: [UInt32: WindowFacts], _ t: WindowTree, attached: Set<UInt32> = [], baseline: Set<UInt32> = [10]) -> Set<UInt32> {
+        GuestFamily.members(of: parent, in: t, baseline: baseline, facts: facts, attached: attached, appActive: true)
+    }
+    expect("guest family: an alert that the system draws in a window of its own is, with that window",
+           drawnFamily([10: document, 31: facts("AXDialog", modal: true)], drawn), [31, 32])
+    expect("guest family: such an alert that was open before sharing is not, nor its drawing",
+           drawnFamily([10: document, 31: facts("AXDialog", modal: true)], drawn, baseline: drawn.ids), [])
+    expect("guest family: as a sheet it is", drawnFamily([10: document], tree([over(34), parent], [34: 33, 33: 10], hidden: [over(33)]), attached: [33]).contains(33), true)
+    let otherDocument = over(20)
+    expect("guest family: a popup that hangs from another document window is not",
+           drawnFamily([10: document, 20: document], tree([over(21, layer: 25), otherDocument, parent], [21: 20])), [])
+    expect("guest family: nor one that hangs from a window nobody knows",
+           drawnFamily([10: document], tree([over(21, layer: 25), parent], [21: 99])), [])
+    let menu = GuestPointer.menuLayer
+    let menus = tree([over(41, layer: menu)], [41: 40, 40: 10], hidden: [over(40, layer: menu), parent])
+    expect("window tree: a submenu was opened from the window its menu hangs from", menus.opener(of: 41), 10)
+    expect("window tree: a menu that hangs from nothing has no opener", tree([over(41, layer: menu)]).opener(of: 41), nil)
+    expect("window tree: a menu whose opener can't be looked up still names it", tree([over(41, layer: menu)], [41: 20]).opener(of: 41), 20)
 
     var families = GuestFamilies()
     families.set([11, 12], of: 10)

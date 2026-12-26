@@ -82,12 +82,14 @@ public enum GuestPointer {
 
     public static let menuLayer = Int(CGWindowLevelForKey(.popUpMenuWindow))
 
-    public static func target(at p: CGPoint, hit: UInt32, window: UInt32, owner: Int32, windows: [WindowSnapshot],
-                              companions: Set<UInt32>) -> Target {
-        guard let top = windows.first(where: { $0.id == hit }), top.bounds.contains(p) else { return .elsewhere }
+    public static func target(at p: CGPoint, on top: WindowSnapshot?, window: UInt32, owner: Int32, companions: Set<UInt32>,
+                              opener: (WindowSnapshot) -> UInt32?) -> Target {
+        guard let top, top.bounds.contains(p) else { return .elsewhere }
         if top.id == window { return .window }
-        if companions.contains(top.id) || (top.pid == owner && top.layer == menuLayer) { return .companion }
-        return .elsewhere
+        if companions.contains(top.id) { return .companion }
+        guard top.pid == owner, top.layer == menuLayer else { return .elsewhere }
+        guard let opener = opener(top) else { return .companion }
+        return opener == window || companions.contains(opener) ? .companion : .elsewhere
     }
 
     public static func inside(_ p: CGPoint, _ bounds: CGRect) -> CGPoint {

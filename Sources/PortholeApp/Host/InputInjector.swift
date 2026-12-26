@@ -58,7 +58,8 @@ final class InputInjector {
     private static func target(at p: CGPoint, window id: UInt32, owner: pid_t, companions: Set<UInt32>) -> GuestPointer.Target {
         let flipped = NSPoint(x: p.x, y: CGDisplayBounds(CGMainDisplayID()).height - p.y)
         let hit = NSWindow.windowNumber(at: flipped, belowWindowWithWindowNumber: 0)
-        return GuestPointer.target(at: p, hit: UInt32(clamping: hit), window: id, owner: owner, windows: HostRoom.onScreenWindows(), companions: companions)
+        return GuestPointer.target(at: p, on: windowSnapshot(UInt32(clamping: hit)), window: id, owner: owner, companions: companions,
+                                   opener: { WindowParents.tree([$0]).opener(of: $0.id) })
     }
 
     private func guestRaise(_ focus: () -> Void, until done: () -> Bool = { true }) {
@@ -110,7 +111,7 @@ final class InputInjector {
         let start = ProcessInfo.processInfo.systemUptime
         defer { slowApps.asked(owner, from: start, to: ProcessInfo.processInfo.systemUptime) }
         guard let focused = AXWindows.focusedWindowID(pid: owner) else { return false }
-        let owners = family.compactMap { member in LiveWindow.lookup(member).map { (member, $0.pid) } }
+        let owners = family.compactMap { member in windowSnapshot(member).map { (member, $0.pid) } }
         return GuestKeys.mayType(frontmostPID: owner, focusedWindow: focused, focusedElementPID: AXWindows.focusedElementPID(),
                                  window: id, owner: owner, family: Dictionary(uniqueKeysWithValues: owners))
     }

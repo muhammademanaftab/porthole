@@ -411,7 +411,7 @@ final class HostRoom: NSObject, RoomDelegate {
                 sessions[id] = session
                 if !companion || named {
                     let attached = session.pid.map { AXWindows.attachedWindowIDs(parent: id, pid: $0) } ?? []
-                    baselines[id] = Self.onScreenWindowIDs().subtracting(attached)
+                    baselines[id] = WindowParents.tree(Self.onScreenWindows()).ids.subtracting(attached)
                 }
                 if !companion { shared[id] = WindowInfo(id: id, app: found.owningApplication?.applicationName ?? "", title: found.title ?? "",
                                         bundle: found.owningApplication?.bundleIdentifier, w: found.frame.width, h: found.frame.height) }
@@ -491,11 +491,7 @@ final class HostRoom: NSObject, RoomDelegate {
         onChange?()
     }
 
-    static func onScreenWindowIDs() -> Set<UInt32> {
-        Set(onScreenWindows().map(\.id))
-    }
-
-    static func onScreenWindows() -> [WindowSnapshot] {
+    private static func onScreenWindows() -> [WindowSnapshot] {
         let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         return info.compactMap(WindowSnapshot.init(cgInfo:))
     }
@@ -525,9 +521,12 @@ final class HostRoom: NSObject, RoomDelegate {
         let byID = Dictionary(windows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         let familiesBefore = guestFamilies
-        guestFamilies.keep(parents: withGuests, onScreen: Set(byID.keys))
         guestPaces = guestPaces.filter { withGuests.contains($0.key) }
-        for p in withGuests { if let w = byID[p] { findGuestFamily(of: w, among: windows, appActive: w.pid == front) } }
+        if withGuests.isEmpty { guestFamilies = GuestFamilies() } else {
+            let tree = WindowParents.tree(windows)
+            guestFamilies.keep(parents: withGuests, onScreen: tree.ids)
+            for p in withGuests { if let w = byID[p] { findGuestFamily(of: w, in: tree, appActive: w.pid == front) } }
+        }
         var actions: [CompanionTracker.Action] = []
         if enabled {
             var input: [UInt32: CompanionTracker.Parent] = [:]
@@ -558,21 +557,21 @@ final class HostRoom: NSObject, RoomDelegate {
         let windows = Self.onScreenWindowsWithBundles()
         let before = guestFamilies
         if let w = windows.first(where: { $0.id == id }) {
-            findGuestFamily(of: w, among: windows, appActive: w.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier)
+            findGuestFamily(of: w, in: WindowParents.tree(windows), appActive: w.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier)
         }
         guestPaces[id, default: GuestPace()].worked(from: start, to: ProcessInfo.processInfo.systemUptime)
         if guestFamilies != before { Task { await updateTrackPermissions() } }
     }
 
-    private func findGuestFamily(of parent: WindowSnapshot, among windows: [WindowSnapshot], appActive: Bool) {
+    private func findGuestFamily(of parent: WindowSnapshot, in tree: WindowTree, appActive: Bool) {
         let baseline = baselines[parent.id] ?? tracker.parent(of: parent.id).flatMap { baselines[$0] } ?? []
-        let suspects = GuestFamily.suspects(of: parent, among: windows, baseline: baseline)
+        let suspects = GuestFamily.suspects(of: parent, in: tree, baseline: baseline)
         guard !suspects.isEmpty else { guestFamilies.set([], of: parent.id); return }
         let start = ProcessInfo.processInfo.systemUptime
         guard guestPaces[parent.id, default: GuestPace()].mayWork(now: start) else { return }
         let found = AXWindows.family(of: parent.id, pid: parent.pid, suspects: suspects)
         guestPaces[parent.id, default: GuestPace()].worked(from: start, to: ProcessInfo.processInfo.systemUptime)
-        guestFamilies.set(GuestFamily.members(of: parent, among: windows, baseline: baseline, facts: found.facts, attached: found.attached, appActive: appActive),
+        guestFamilies.set(GuestFamily.members(of: parent, in: tree, baseline: baseline, facts: found.facts, attached: found.attached, appActive: appActive),
                           of: parent.id)
     }
 
