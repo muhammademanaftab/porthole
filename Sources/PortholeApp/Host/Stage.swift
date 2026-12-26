@@ -65,9 +65,9 @@ final class Stage {
     }
 
     func release() {
-        guard display != nil else { return }
         unmatchScreens()
         unparkAll()
+        guard display != nil else { return }
         idleTimer?.invalidate(); idleTimer = nil
         display = nil
         displayID = nil
