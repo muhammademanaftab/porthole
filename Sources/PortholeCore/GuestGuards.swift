@@ -117,6 +117,21 @@ public struct GuestPace: Equatable, Sendable {
     }
 }
 
+public struct SlowApps: Equatable, Sendable {
+    public static let slowAnswer: Double = 0.25
+    private var paces: [Int32: GuestPace] = [:]
+
+    public init() {}
+
+    public func mayAsk(_ pid: Int32, now: Double) -> Bool { paces[pid]?.mayWork(now: now) ?? true }
+
+    public mutating func asked(_ pid: Int32, from start: Double, to end: Double) {
+        paces = paces.filter { !$0.value.mayWork(now: end) }
+        guard end - start > Self.slowAnswer else { return }
+        paces[pid, default: GuestPace()].worked(from: start, to: end)
+    }
+}
+
 public struct GuestAllowance: Equatable, Sendable {
     private let perSecond: Double
     private let burst: Double

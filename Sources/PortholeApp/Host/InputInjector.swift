@@ -12,6 +12,7 @@ final class InputInjector {
     private let source: CGEventSource? = PortholeEventTag.source()
     private var held = HeldInput()
     private var pace = GuestPace()
+    private var slowApps = SlowApps()
     var guestMayPaste: (String) -> Bool = { _ in false }
     var guestRefused: (String, String) -> Void = { _, _ in }
     private var axWindows: [UInt32: AXUIElement] = [:]
@@ -93,6 +94,7 @@ final class InputInjector {
             }
         }
         if hasKeyboard(id, owner: live.pid, family: windows.family()) { return true }
+        guard mayAsk(live.pid) else { return false }
         windows.refresh()
         if hasKeyboard(id, owner: live.pid, family: windows.family()) { return true }
         guestRaise(focus)
@@ -101,8 +103,12 @@ final class InputInjector {
         return ok
     }
 
+    private func mayAsk(_ pid: pid_t) -> Bool { slowApps.mayAsk(pid, now: ProcessInfo.processInfo.systemUptime) }
+
     private func hasKeyboard(_ id: UInt32, owner: pid_t, family: Set<UInt32>) -> Bool {
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == owner else { return false }
+        guard mayAsk(owner), NSWorkspace.shared.frontmostApplication?.processIdentifier == owner else { return false }
+        let start = ProcessInfo.processInfo.systemUptime
+        defer { slowApps.asked(owner, from: start, to: ProcessInfo.processInfo.systemUptime) }
         guard let focused = AXWindows.focusedWindowID(pid: owner) else { return false }
         let owners = family.compactMap { member in LiveWindow.lookup(member).map { (member, $0.pid) } }
         return GuestKeys.mayType(frontmostPID: owner, focusedWindow: focused, focusedElementPID: AXWindows.focusedElementPID(),
