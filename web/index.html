@@ -211,8 +211,9 @@ function imageHandler(store, type, after) {
 }
 
 function guestCid() {
-  let cid = sessionStorage.getItem('cid');
-  if (!cid) { cid = PC.clientId(window.crypto); sessionStorage.setItem('cid', cid); }
+  const cid = sessionStorage.getItem('cid') || PC.clientId(window.crypto);
+  sessionStorage.removeItem('cid');
+  window.addEventListener('pagehide', () => sessionStorage.setItem('cid', cid));
   return cid;
 }
 

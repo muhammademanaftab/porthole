@@ -57,3 +57,19 @@ test('a host that never answers for its windows gets a message instead of an end
   await open.requestList();
   assert.equal(open.listError, null);
 });
+
+test('a duplicated tab of a guest gets its own client id, a reloaded one keeps it', () => {
+  const tab = (stored) => {
+    const store = new Map(stored);
+    const leave = [];
+    const cid = pagePart('guestCid', { window: { crypto: globalThis.crypto, addEventListener: (e, f) => { assert.equal(e, 'pagehide'); leave.push(f); } }, PC: core,
+      sessionStorage: { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) } })();
+    return { cid, store, close: () => leave.forEach(f => f()) };
+  };
+  const first = tab([]);
+  const copy = tab(first.store);
+  assert.notEqual(copy.cid, first.cid);
+  first.close();
+  const reloaded = tab(first.store);
+  assert.equal(reloaded.cid, first.cid);
+});
