@@ -33,16 +33,24 @@ function refreshPage(state) {
 test('Refresh without a connection connects again if the Mac answers, and otherwise still tells what is wrong', async () => {
   const page = refreshPage({ listError: 'This link has expired.', loaded: false });
   await page.refresh();
-  assert.deepEqual([page.reloads, page.asked, page.listError, page.shown.at(-1)], [0, 0, 'This link has expired.', 'This link has expired.']);
+  assert.deepEqual([page.reloads, page.asked, page.listError], [0, 0, 'This link has expired.']);
   page.reachable = true;
   await page.refresh();
   assert.deepEqual([page.reloads, page.asked], [1, 0]);
 });
 
+test('Refresh pressed twice, or while the Mac is slow to answer, keeps the message', async () => {
+  const page = refreshPage({ listError: 'This link has expired.', loaded: false });
+  const first = page.refresh();
+  assert.equal(page.listError, 'This link has expired.');
+  await Promise.all([first, page.refresh()]);
+  assert.equal(page.listError, 'This link has expired.');
+});
+
 test('Refresh while the host is not in the room keeps the message', async () => {
   const page = refreshPage({ live: () => true, listError: 'The host is not in the room.', loaded: false, reachable: true });
   await page.refresh();
-  assert.deepEqual([page.reloads, page.asked, page.shown.at(-1)], [0, 0, 'The host is not in the room.']);
+  assert.deepEqual([page.reloads, page.asked, page.listError], [0, 0, 'The host is not in the room.']);
 });
 
 test('a host that never answers for its windows gets a message instead of an endless wait', async () => {

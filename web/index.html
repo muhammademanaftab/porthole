@@ -461,11 +461,8 @@ function paintCard(id) {
 }
 
 async function refresh() {
-  const before = { loaded, listError };
-  loaded = false; listError = null; render();
-  if (live() && hostP) { await requestList(); return; }
-  if (!live() && await PC.hostReachable(fetch)) { location.reload(); return; }
-  loaded = before.loaded; listError = before.listError; render();
+  if (live() && hostP) { loaded = false; listError = null; render(); await requestList(); return; }
+  if (!live() && await PC.hostReachable(fetch)) location.reload();
 }
 $('refresh').addEventListener('click', refresh);
 $('q').addEventListener('input', e => { query = e.target.value; render(); });
