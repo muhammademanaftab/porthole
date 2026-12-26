@@ -303,7 +303,8 @@ public enum HostSearch {
                                onTailscale: @Sendable () -> Bool,
                                resolve: @Sendable (String, TimeInterval) async -> [String],
                                challenge: @Sendable (RouteCandidate) async -> HelloProof.Answer,
-                               connect: @Sendable (RouteCandidate) async throws -> Void,
+                               connect: @Sendable (RouteCandidate) async throws -> Bool,
+                               leave: @Sendable () async -> Void,
                                log: @Sendable (String) -> Void) async throws {
         var reason = ConnectFailure.notFound(label)
         func note(_ found: ConnectFailure, at address: String) {
@@ -329,8 +330,11 @@ public enum HostSearch {
                     continue
                 }
                 do {
-                    try await connect(target)
-                    return
+                    let endsWithTailscale = try await connect(target)
+                    if mustProve || endsWithTailscale { return }
+                    log("route: Tailscale stopped while connecting to \(target.address) without a proof; leaving it")
+                    await leave()
+                    note(.unreachable(label), at: target.address)
                 } catch let failure as ConnectFailure {
                     if failure.needsPairing, !mustProve, case .unconfirmed(let hello) = await challenge(target), isAnotherMac(hello) { continue }
                     if failure.isFinal { throw failure }

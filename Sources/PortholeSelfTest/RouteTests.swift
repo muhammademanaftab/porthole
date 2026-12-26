@@ -229,7 +229,9 @@ private final class FakeNetwork: @unchecked Sendable {
     var resolved: [String] = []
     var challenged: [String] = []
     var used: [String] = []
+    var left: [String] = []
     var onTailscale = true
+    var stopsWhileConnecting = false
 
     func search(_ plan: [RouteCandidate]) -> ConnectFailure? {
         let done = DispatchSemaphore(value: 0)
@@ -248,7 +250,9 @@ private final class FakeNetwork: @unchecked Sendable {
                 }, connect: { c in
                     self.used.append(c.address)
                     if let f = self.failing[c.address] { throw f }
-                }, log: { _ in })
+                    if self.stopsWhileConnecting { self.onTailscale = false }
+                    return c.scope == .tailscale && self.onTailscale
+                }, leave: { self.left.append(self.used.last ?? "") }, log: { _ in })
             } catch { failure = error as? ConnectFailure }
             done.signal()
         }
@@ -320,6 +324,16 @@ func hostSearchTests() {
     expect("host search: and isn't used without a proof", stopped.used, [])
     stopped.honest = ["100.101.102.103"]
     expect("host search: with one it is", stopped.search(plan("100.101.102.103")), nil)
+    let stopping = FakeNetwork()
+    stopping.stopsWhileConnecting = true
+    expect("host search: a session that began without a proof is left when Tailscale stops while connecting", stopping.search(plan("100.101.102.103")), .unreachable("Mini"))
+    expect("host search: the video connection was up by then", [stopping.used, stopping.left], [["100.101.102.103"], ["100.101.102.103"]])
+    let next = FakeNetwork()
+    next.stopsWhileConnecting = true
+    next.honest = ["100.101.102.104"]
+    expect("host search: the search goes on after that", next.search(plan("100.101.102.103", known: ["100.101.102.104"])), nil)
+    expect("host search: and an address that proves itself is kept", [next.challenged, next.used, next.left],
+           [["100.101.102.104"], ["100.101.102.103", "100.101.102.104"], ["100.101.102.103"]])
     check("own Tailscale address: IPv4 or IPv6 on a tunnel", hasTailscaleAddress([("en0", "10.0.1.9"), ("utun4", "100.101.102.103")]) && hasTailscaleAddress([("utun4", "fd7a:115c:a1e0::9")]))
     check("own Tailscale address: none, or another VPN's", !hasTailscaleAddress([]) && !hasTailscaleAddress([("en0", "10.0.1.9"), ("utun4", "10.8.0.2"), ("utun0", "fe80::1%utun0")]))
     check("own Tailscale address: one a router handed out doesn't count", !hasTailscaleAddress([("en0", "100.101.102.103"), ("bridge100", "100.64.0.1")]))

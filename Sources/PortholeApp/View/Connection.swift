@@ -90,6 +90,8 @@ final class Connection: NSObject, RoomDelegate {
                 unproven = false
                 throw ConnectFailure.unreachable(label)
             }
+            connectedAt = Date()
+            wasConnected = true
             hostWatch.joined(with: hostParticipant?.sid?.stringValue)
             VLog.info("connected to \(hostAddress)\(activeAddress.map { $0 == hostAddress ? "" : " via \($0)" } ?? "")")
         } catch {
@@ -112,12 +114,15 @@ final class Connection: NSObject, RoomDelegate {
                 await RouteFinder.challenge(target.address, credential: credential, expectedID: target.expectedID, budget: target.budget)
             }, connect: { [weak self] target in
                 guard let self else { throw CancellationError() }
-                try await self.connect(via: target)
+                return try await self.connect(via: target)
+            }, leave: { [weak self] in
+                await self?.leaveUnproven()
             }, log: { VLog.info($0) })
         }
     }
 
-    private func connect(via target: RouteCandidate) async throws {
+    @discardableResult
+    private func connect(via target: RouteCandidate) async throws -> Bool {
         guard !closing else { throw CancellationError() }
         guard let tokenAt = tokenRequest(hostAddress: target.address, credential: credential,
                                          name: shortHostName(ProcessInfo.processInfo.hostName)) else { throw ConnectFailure.badAddress(target.address) }
@@ -136,8 +141,6 @@ final class Connection: NSObject, RoomDelegate {
             throw closing ? CancellationError() : ConnectFailure.noVideo(label)
         }
         if closing { await room.disconnect(); throw CancellationError() }
-        connectedAt = Date()
-        wasConnected = true
         sdkReconnecting = false
         activeAddress = target.address
         overTailscale = target.scope == .tailscale && RouteFinder.onTailscale()
@@ -145,6 +148,14 @@ final class Connection: NSObject, RoomDelegate {
         setRoute(signalingRoute(address: target.address), media: false)
         watchRoute()
         watchTailscale()
+        return overTailscale
+    }
+
+    private func leaveUnproven() async {
+        unproven = true
+        await room.disconnect()
+        unproven = false
+        forgetRoute()
     }
 
     private var mediaRouteKnown = false
@@ -221,8 +232,7 @@ final class Connection: NSObject, RoomDelegate {
         handlersReady = true
     }
 
-    nonisolated private static func kind(of error: LiveKitError?) -> DisconnectKind {
-        guard let error else { return .byViewer }
+    nonisolated private static func kind(of error: LiveKitError) -> DisconnectKind {
         switch error.type {
         case .cancelled: return .byViewer
         case .participantRemoved: return .removed
@@ -570,8 +580,9 @@ final class Connection: NSObject, RoomDelegate {
     }
 
     nonisolated func room(_ room: Room, didDisconnectWithError error: LiveKitError?) {
+        guard let error else { return }
         let kind = Self.kind(of: error)
-        let text = "Disconnected from host\(error.map { ": \($0.localizedDescription)" } ?? ".")"
+        let text = "Disconnected from host: \(error.localizedDescription)"
         Task { @MainActor in
             guard !self.closing, !self.reconnecting, !self.establishing, room.connectionState == .disconnected else { return }
             VLog.info("disconnected from \(self.hostAddress): \(kind)")
