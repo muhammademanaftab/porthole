@@ -132,19 +132,16 @@ public enum RoutePlan {
     }
 
     public static func namesToResolve(of hostID: String?, in hosts: [DiscoveredHost]) -> [String] {
-        matching(hostID, in: hosts).compactMap { h in
-            guard h.lanIP.map({ isIPLiteral($0) && addressScope($0) == .local }) != true, let name = h.lanHost, addressScope(name) == .local else { return nil }
-            return bareHost(name)
-        }
+        matching(hostID, in: hosts).compactMap(\.lanHost).filter { addressScope($0) == .local }.map(bareHost)
     }
 
     public static func sightings(of hostID: String?, in hosts: [DiscoveredHost], resolved: [String: String] = [:]) -> [LocalSighting] {
         var out: [LocalSighting] = []
         for h in matching(hostID, in: hosts) {
-            let ip = h.lanIP.flatMap { isIPLiteral($0) && addressScope($0) == .local ? bareHost($0) : nil }
-                ?? h.lanHost.flatMap { resolved[bareHost($0)] }.flatMap { isIPLiteral($0) && addressScope($0) == .local ? bareHost($0) : nil }
-            guard let ip else { continue }
-            out.append(LocalSighting(address: formatAddress(ip, port: h.port), id: h.hostID, tailscaleIP: h.tailscaleIP))
+            for ip in [h.lanHost.flatMap { resolved[bareHost($0)] }, h.lanIP].compactMap({ $0 }) where isIPLiteral(ip) && addressScope(ip) == .local {
+                let sighting = LocalSighting(address: formatAddress(bareHost(ip), port: h.port), id: h.hostID, tailscaleIP: h.tailscaleIP)
+                if !out.contains(sighting) { out.append(sighting) }
+            }
         }
         return out
     }

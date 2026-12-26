@@ -82,7 +82,13 @@ func routeSightingTests() {
     expect("route sightings: another host's ID is never used", RoutePlan.sightings(of: "aaaaaaaaaaaaaaaa", in: [other, mini]), [])
     expect("route sightings: without a paired ID nothing is used", RoutePlan.sightings(of: nil, in: [other, mini]), [])
     expect("route sightings: an addr: trust key counts as no ID", RoutePlan.sightings(of: "addr:100.101.102.103:7878", in: [mini]), [])
-    expect("route sightings: a host with an IP needs no name lookup", RoutePlan.namesToResolve(of: routeHostID, in: [mini]), [])
+    expect("route sightings: a host's .local name is looked up even when it advertises an IP", RoutePlan.namesToResolve(of: routeHostID, in: [mini]), ["leos-mac-mini.local"])
+    expect("route sightings: its name's address comes first, then the advertised one",
+           RoutePlan.sightings(of: routeHostID, in: [mini], resolved: ["leos-mac-mini.local": "10.0.1.77"]).map(\.address), ["10.0.1.77", "10.0.1.52"])
+    expect("route sightings: the same address twice is tried once",
+           RoutePlan.sightings(of: routeHostID, in: [mini], resolved: ["leos-mac-mini.local": "10.0.1.52"]).map(\.address), ["10.0.1.52"])
+    expect("route sightings: a name that leads off this network leaves the advertised address",
+           RoutePlan.sightings(of: routeHostID, in: [mini], resolved: ["leos-mac-mini.local": "100.64.5.5"]).map(\.address), ["10.0.1.52"])
     var nameOnly = BonjourTXT.host(serviceName: "mini", txt: BonjourTXT.make(name: "Mac mini", tailscaleIP: nil, localHost: "Leos-Mac-mini.local", id: routeHostID))!
     expect("route sightings: only a .local name is looked up once", RoutePlan.namesToResolve(of: routeHostID, in: [nameOnly]), ["leos-mac-mini.local"])
     expect("route sightings: an unresolved .local name is never used as an address", RoutePlan.sightings(of: routeHostID, in: [nameOnly]), [])
@@ -320,6 +326,16 @@ func hostSearchTests() {
     expect("host search: that Mac is asked nothing but a proof", moved.used, [])
     moved.honest = ["100.101.102.103"]
     expect("host search: and the next address is used", moved.search(plan("10.0.1.52", known: ["100.101.102.103"])), nil)
+    let renumbered = FakeNetwork()
+    renumbered.honest = ["10.0.1.77"]
+    let stale = BonjourTXT.host(serviceName: "mini", txt: BonjourTXT.make(name: "Mini", tailscaleIP: nil, localHost: "mini.local", id: routeHostID, lanIP: "10.0.1.52"))!
+    let found = RoutePlan.sightings(of: routeHostID, in: [stale], resolved: ["mini.local": "10.0.1.77"])
+    expect("host search: a pairing saved by an old address finds the Mac's new one", renumbered.search(plan("10.0.1.52", local: found)), nil)
+    expect("host search: once it has proven itself there", [renumbered.challenged, renumbered.used], [["10.0.1.77"], ["10.0.1.77"]])
+    renumbered.honest = []
+    renumbered.impostors = ["10.0.1.77"]
+    expect("host search: an address the name leads to isn't used without a proof", renumbered.search(plan("10.0.1.52", local: found)), .unproven("Mini"))
+    expect("host search: only the first run used it", renumbered.used, ["10.0.1.77"])
     let both = FakeNetwork()
     both.otherMacs = ["10.0.1.52"]
     both.impostors = ["10.0.1.53"]
