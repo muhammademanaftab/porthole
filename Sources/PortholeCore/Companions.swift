@@ -195,8 +195,7 @@ public enum GuestFamily {
     }
 
     private static func belongs(_ facts: WindowFacts?, layer: Int) -> Bool {
-        guard let facts else { return layer > 0 }
-        guard !facts.document, let subrole = facts.subrole else { return false }
+        guard let facts, !facts.document, let subrole = facts.subrole else { return false }
         if facts.modal || facts.isFilePanel { return true }
         guard !facts.minimizable else { return false }
         switch subrole {

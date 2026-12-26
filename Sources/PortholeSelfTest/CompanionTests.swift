@@ -190,7 +190,7 @@ func guestFamilyTests() {
     expect("guest family: a modal alert is", family(over(11, layer: 8), facts("AXDialog", modal: true)), [11])
     expect("guest family: a dialog that was open before sharing is not", family(over(11), dialog, baseline: [10, 11]), [])
     expect("guest family: a floating tool panel is", family(over(11, layer: 3), facts("AXFloatingWindow", close: true)), [11])
-    expect("guest family: a suggestion list, which the app may not list, is", family(over(11, layer: 25), nil), [11])
+    expect("guest family: a floating window that the app doesn't list is not, such as its icon in the menu bar", family(over(11, layer: 25), nil), [])
     expect("guest family: a borderless popup above other windows is", family(over(11, layer: 25), facts("AXUnknown")), [11])
     expect("guest family: a borderless window at the normal level is not", family(over(11), facts("AXUnknown")), [])
     expect("guest family: another app's dialog never is", family(over(11, pid: 200, owner: "Mail"), dialog), [])
@@ -263,6 +263,10 @@ func guestFamilyTests() {
            drawnFamily([10: document, 20: document, 51: bubble, 52: bubble], hung), [51, 52])
     expect("guest family: also when it was open before sharing", drawnFamily([10: document, 51: bubble, 52: bubble], hung, baseline: hung.ids), [51, 52])
     expect("guest family: a popover, which the app doesn't list, is", drawnFamily([10: document], tree([over(51), parent], [51: 10])), [51])
+    expect("guest family: a suggestion list that hangs from the shared window, which the app may not list, is",
+           drawnFamily([10: document], tree([over(51, layer: 25), parent], [51: 10])), [51])
+    expect("guest family: what hangs from the app's icon in the menu bar is not",
+           drawnFamily([10: document], tree([over(52, layer: 25), over(51, layer: 25), parent], [52: 51])), [])
     for (name, theirs) in [("a document window", document), ("a new one without a file", facts("AXStandardWindow", close: true, mini: true)),
                            ("a standard window that can't be minimised", facts("AXStandardWindow", close: true)),
                            ("a window that shows a file", facts("AXUnknown", document: true)), ("a window the app doesn't describe", facts(nil))] {

@@ -168,7 +168,7 @@ private func guestPointerTests() {
     }
     func target(_ windows: [WindowSnapshot], hit: UInt32? = nil, at point: CGPoint = p, companions: Set<UInt32> = [], opener: UInt32? = nil) -> GuestPointer.Target {
         let top = hit.map { id in windows.first { $0.id == id } } ?? windows.first { $0.bounds.contains(point) }
-        return GuestPointer.target(at: point, on: top, window: 10, owner: 100, companions: companions, opener: { _ in opener })
+        return GuestPointer.target(at: point, on: top, window: 10, companions: companions, opener: { _ in opener })
     }
     expect("guest pointer: the shared window on top", target([shared]), .window)
     expect("guest pointer: the shared window with another app beside it", target([over(20, pid: 200, owner: "Mail", bounds: CGRect(x: 700, y: 100, width: 300, height: 600)), shared]), .window)
@@ -183,11 +183,11 @@ private func guestPointerTests() {
     expect("guest pointer: on its open panel, which a system service owns",
            target([over(12, pid: 555, owner: "Open and Save Panel Service (Scratch)"), shared], companions: [12]), .companion)
     expect("guest pointer: on an open panel of someone else", target([over(12, pid: 555, owner: "Open and Save Panel Service (Mail)"), shared]), .elsewhere)
-    expect("guest pointer: on a menu of the same app", target([over(13, pid: 100, owner: "Scratch", layer: GuestPointer.menuLayer), shared]), .companion)
     let menu = over(13, pid: 100, owner: "Scratch", layer: GuestPointer.menuLayer)
     expect("guest pointer: on a menu opened in the shared window", target([menu, shared], opener: 10), .companion)
     expect("guest pointer: on a menu opened in its sheet", target([menu, shared], companions: [11], opener: 11), .companion)
     expect("guest pointer: on a menu opened in another window of the app", target([menu, shared], opener: 20), .elsewhere)
+    expect("guest pointer: on a menu of the app that nothing shows to be the window's, such as one from the menu bar", target([menu, shared]), .elsewhere)
     expect("guest pointer: on another app's menu", target([over(13, pid: 200, owner: "Mail", layer: GuestPointer.menuLayer), shared]), .elsewhere)
     let panelMenu = over(14, pid: 555, owner: "Open and Save Panel Service", layer: GuestPointer.menuLayer)
     expect("guest pointer: on a menu of its open panel", target([panelMenu, shared], companions: [12], opener: 12), .companion)

@@ -32,7 +32,7 @@ final class InputInjector {
         let focus: () -> Void = { [weak self] in self?.focus(id: id, live: live) }
         if let guest, m.t == .key || m.t == .text, !guestMayType(m, from: who, id: id, live: live, windows: guest) { return }
         let target: ((CGPoint) -> GuestPointer.Target)? = guest.map { guest in
-            { Self.target(at: $0, window: id, owner: live.pid, companions: guest.family()) }
+            { Self.target(at: $0, window: id, companions: guest.family()) }
         }
         switch m.t {
         case .mouse: mouse(m, from: who, window: id, bounds: live.bounds, focus: focus, target: target, refresh: guest?.refresh ?? { true })
@@ -56,10 +56,10 @@ final class InputInjector {
         }
     }
 
-    private static func target(at p: CGPoint, window id: UInt32, owner: pid_t, companions: Set<UInt32>) -> GuestPointer.Target {
+    private static func target(at p: CGPoint, window id: UInt32, companions: Set<UInt32>) -> GuestPointer.Target {
         let flipped = NSPoint(x: p.x, y: CGDisplayBounds(CGMainDisplayID()).height - p.y)
         let hit = NSWindow.windowNumber(at: flipped, belowWindowWithWindowNumber: 0)
-        return GuestPointer.target(at: p, on: windowSnapshot(UInt32(clamping: hit)), window: id, owner: owner, companions: companions,
+        return GuestPointer.target(at: p, on: windowSnapshot(UInt32(clamping: hit)), window: id, companions: companions,
                                    opener: { WindowParents.tree([$0]).opener(of: $0.id) })
     }
 
