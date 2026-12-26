@@ -191,7 +191,7 @@ public final class ShareLinkStore: @unchecked Sendable {
 public enum GuestIdentity {
     public static let prefix = "guest-"
 
-    public static func isGuest(_ identity: String) -> Bool { identity.hasPrefix(prefix) }
+    public static func isGuest(_ identity: String) -> Bool { identity.utf8.starts(with: prefix.utf8) }
 
     public static func cleanClient(_ s: String?) -> String? {
         guard let s, (6...24).contains(s.utf8.count),
@@ -206,9 +206,9 @@ public enum GuestIdentity {
 
     public static func linkID(_ identity: String) -> String? {
         guard isGuest(identity) else { return nil }
-        let rest = identity.dropFirst(prefix.count)
-        guard let dash = rest.firstIndex(of: "-") else { return nil }
-        let id = String(rest[..<dash])
+        let rest = Array(identity.utf8.dropFirst(prefix.utf8.count))
+        guard let dash = rest.firstIndex(of: UInt8(ascii: "-")) else { return nil }
+        let id = String(decoding: rest[..<dash], as: UTF8.self)
         return ShareLinks.isValidID(id) ? id : nil
     }
 }

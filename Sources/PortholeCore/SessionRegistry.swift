@@ -16,6 +16,10 @@ public struct SessionRegistry: Sendable {
         live.reduce(into: Set<String>()) { $0.formUnion(viewers[$1] ?? []) }
     }
 
+    public func clipboardReceivers(accepts: (String) -> Bool) -> [String] {
+        activeViewers.filter { !GuestIdentity.isGuest($0) && accepts($0) }.sorted()
+    }
+
     public mutating func beginOpen(_ id: UInt32, by who: String) -> OpenStep {
         viewers[id, default: []].insert(who)
         if live.contains(id) { return .alreadyLive }

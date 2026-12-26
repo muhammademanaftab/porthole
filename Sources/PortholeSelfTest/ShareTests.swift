@@ -132,6 +132,10 @@ private func guestIdentityTests() {
     expect("guest identity: no device id can be read from it", deviceID(fromIdentity: id), nil)
     check("guest identity: viewer identities are never guests", !GuestIdentity.isGuest(WebRoutes.viewerIdentity(name: "guest-0a1b2c3d", suffix: "s"))
           && !GuestIdentity.isGuest(pairedIdentity(name: "guest", suffix: "s", device: "0123456789abcdef")) && !GuestIdentity.isGuest("host"))
+    let marked = "guest-\u{301}0a1b2c3d-abc123"
+    check("guest identity: a mark after the prefix doesn't hide a guest", GuestIdentity.isGuest(marked) && GuestIdentity.isGuest("guest-\u{200D}x"))
+    expect("guest identity: nor does it have a link id", GuestIdentity.linkID(marked), nil)
+    expect("guest identity: nor with a mark on the second dash", GuestIdentity.linkID("guest-0a1b2c3d-\u{301}abc123"), "0a1b2c3d")
     expect("guest identity: junk has no link id", GuestIdentity.linkID("guest-xyz"), nil)
     expect("guest identity: a viewer has no link id", GuestIdentity.linkID("view-browser-abc"), nil)
 }

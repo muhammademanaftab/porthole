@@ -40,6 +40,10 @@ func clipboardTests() {
     expect("active viewers are those with a live window", reg.activeViewers, ["a", "b"])
     _ = reg.release(1, by: "a")
     expect("a viewer who closed their window is no longer active", reg.activeViewers, ["b"])
+    var clip = SessionRegistry()
+    for who in ["paired", "unpaired", "guest-0a1b2c3d-abc123", "guest-\u{301}x"] { _ = clip.beginOpen(1, by: who) }
+    _ = clip.startSucceeded(1)
+    expect("clipboard: goes only to viewers who are still accepted, never to guests", clip.clipboardReceivers { $0 != "unpaired" }, ["paired"])
     func collected(_ chunks: [String], declared: Int?) -> String? {
         let done = DispatchSemaphore(value: 0)
         let box = ClipBox()

@@ -41,7 +41,7 @@ final class HostRoom: NSObject, RoomDelegate {
     }
     var companionsEnabled: () -> Bool = { true }
     var onChange: (() -> Void)?
-    var accepts: ((String) -> Bool)?
+    var accepts: (String) -> Bool = { _ in false }
     var onRestart: ((String, Bool) -> String?)?
     var guestLink: ((String) -> ShareLink?)?
     var guestWindowMatches: (ShareLink) -> Bool = { _ in false }
@@ -98,7 +98,7 @@ final class HostRoom: NSObject, RoomDelegate {
         let pb = NSPasteboard.general
         guard let text = clip.outgoing(changeCount: pb.changeCount, types: { pb.types?.map(\.rawValue) ?? [] },
                                        text: { pb.string(forType: .string) }) else { return }
-        let to = registry.activeViewers.filter { !GuestIdentity.isGuest($0) }
+        let to = registry.clipboardReceivers(accepts: accepts)
         guard !to.isEmpty else { return }
         Log.info("clipboard: sending \(text.utf8.count) bytes to \(to.count) viewer(s)")
         let opts = StreamTextOptions(topic: clipboardTopic, destinationIdentities: to.map { Participant.Identity(from: $0) })
@@ -108,7 +108,7 @@ final class HostRoom: NSObject, RoomDelegate {
     }
 
     private func mayPaste(_ who: String) -> Bool {
-        guard accepts?(who) ?? true, registry.activeViewers.contains(who) else { return false }
+        guard accepts(who), registry.activeViewers.contains(who) else { return false }
         if GuestIdentity.isGuest(who) {
             guard let link = guestLink?(who), GuestAccess.allows(.clipboardFromGuest, link: link, controlling: controlling.contains(who)) else {
                 Log.info("clipboard: refused a stream from view-only guest \(who)", .trust)
@@ -173,7 +173,7 @@ final class HostRoom: NSObject, RoomDelegate {
         guard topic == portholeTopic, let m = Message.decode(data),
               let who = participant?.identity?.stringValue else { return }
         Task { @MainActor in
-            guard self.accepts?(who) ?? true else { return }
+            guard self.accepts(who) else { return }
             await self.handle(m, from: who)
         }
     }
@@ -710,7 +710,7 @@ final class HostRoom: NSObject, RoomDelegate {
         let links = Dictionary(participants.map { p in (p.identity, guestLink?(p.identity).flatMap { guestWindowMatches($0) ? $0 : nil }) }, uniquingKeysWith: { a, _ in a })
         let plan = TrackGrantPlan.make(participants: participants, tracks: tracks, link: { links[$0] ?? nil },
                                        parent: guestParent, sharedParents: Set(parentIDs), closed: shareLinksExist() || recentlyUnpaired(),
-                                       accepted: { [accepts] in accepts?($0) ?? true })
+                                       accepted: accepts)
         guard trackSender.shouldSend(plan) else { return }
         trackSender.sending(plan)
         let perms = plan.grants.map { ParticipantTrackPermission(participantSid: $0.participantSid, allTracksAllowed: $0.allTracks, allowedTrackSids: $0.trackSids) }
