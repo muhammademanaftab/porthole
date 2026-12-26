@@ -229,13 +229,14 @@ private final class FakeNetwork: @unchecked Sendable {
     var resolved: [String] = []
     var challenged: [String] = []
     var used: [String] = []
+    var onTailscale = true
 
     func search(_ plan: [RouteCandidate]) -> ConnectFailure? {
         let done = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var failure: ConnectFailure?
         Task.detached {
             do {
-                try await HostSearch.connect(plan: plan, label: "Mini", resolve: { name, _ in
+                try await HostSearch.connect(plan: plan, label: "Mini", onTailscale: { self.onTailscale }, resolve: { name, _ in
                     self.resolved.append(name)
                     return self.names[name] ?? []
                 }, challenge: { c in
@@ -312,6 +313,16 @@ func hostSearchTests() {
     expect("host search: an impostor on this network doesn't block the saved Tailscale address",
            fallback.search(plan("100.101.102.103", local: [LocalSighting(address: "10.0.1.52", id: routeHostID)])), nil)
     expect("host search: which is used as it is, without a proof", [fallback.used, fallback.challenged], [["100.101.102.103"], ["10.0.1.52"]])
+    let stopped = FakeNetwork()
+    stopped.onTailscale = false
+    stopped.impostors = ["100.101.102.103"]
+    expect("host search: while this Mac isn't on Tailscale, a Tailscale address must prove itself too", stopped.search(plan("100.101.102.103")), .unproven("Mini"))
+    expect("host search: and isn't used without a proof", stopped.used, [])
+    stopped.honest = ["100.101.102.103"]
+    expect("host search: with one it is", stopped.search(plan("100.101.102.103")), nil)
+    check("own Tailscale address: IPv4 or IPv6 on a tunnel", hasTailscaleAddress([("en0", "10.0.1.9"), ("utun4", "100.101.102.103")]) && hasTailscaleAddress([("utun4", "fd7a:115c:a1e0::9")]))
+    check("own Tailscale address: none, or another VPN's", !hasTailscaleAddress([]) && !hasTailscaleAddress([("en0", "10.0.1.9"), ("utun4", "10.8.0.2"), ("utun0", "fe80::1%utun0")]))
+    check("own Tailscale address: one a router handed out doesn't count", !hasTailscaleAddress([("en0", "100.101.102.103"), ("bridge100", "100.64.0.1")]))
     let knownTS = FakeNetwork()
     knownTS.impostors = ["100.64.5.5"]
     expect("host search: a Tailscale address heard on the network must prove itself",

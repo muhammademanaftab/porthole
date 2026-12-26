@@ -296,6 +296,7 @@ public enum ConnectFailure: LocalizedError, Equatable, Sendable {
 
 public enum HostSearch {
     public static func connect(plan: [RouteCandidate], label: String,
+                               onTailscale: @Sendable () -> Bool,
                                resolve: @Sendable (String, TimeInterval) async -> [String],
                                challenge: @Sendable (RouteCandidate) async -> HelloProof.Answer,
                                connect: @Sendable (RouteCandidate) async throws -> Void,
@@ -316,7 +317,8 @@ public enum HostSearch {
                     note(.unreachable(label), at: target.address)
                     return true
                 }
-                if target.mustProve, case .unconfirmed(let hello) = await challenge(target) {
+                let mustProve = target.mustProve || !onTailscale()
+                if mustProve, case .unconfirmed(let hello) = await challenge(target) {
                     if isAnotherMac(hello) { continue }
                     log("route: \(target.address) \(hello == nil ? "didn't answer" : "couldn't prove it is this host")")
                     note(hello == nil ? .unreachable(label) : .unproven(label), at: target.address)
@@ -326,7 +328,7 @@ public enum HostSearch {
                     try await connect(target)
                     return
                 } catch let failure as ConnectFailure {
-                    if failure.needsPairing, !target.mustProve, case .unconfirmed(let hello) = await challenge(target), isAnotherMac(hello) { continue }
+                    if failure.needsPairing, !mustProve, case .unconfirmed(let hello) = await challenge(target), isAnotherMac(hello) { continue }
                     if failure.isFinal { throw failure }
                     log("route: \(target.address) failed: \(failure.localizedDescription)")
                     note(failure, at: target.address)

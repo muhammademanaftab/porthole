@@ -4,6 +4,10 @@ public func isTailscaleIPv4(_ ip: UInt32) -> Bool {
     ip >> 22 == (100 << 2) | 1
 }
 
+public func hasTailscaleAddress(_ interfaces: [(name: String, address: String)]) -> Bool {
+    interfaces.contains { $0.name.hasPrefix("utun") && addressScope($0.address) == .tailscale }
+}
+
 public func dottedQuad(_ ip: UInt32) -> String {
     "\(ip >> 24).\((ip >> 16) & 255).\((ip >> 8) & 255).\(ip & 255)"
 }

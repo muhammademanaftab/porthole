@@ -182,6 +182,22 @@ enum RouteFinder {
         return HelloProof.check(status: status, body: body, credential: credential, nonce: nonce, expectedID: expectedID, address: host)
     }
 
+    nonisolated static func onTailscale() -> Bool {
+        var addrs: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&addrs) == 0 else { return false }
+        defer { freeifaddrs(addrs) }
+        var found: [(name: String, address: String)] = []
+        var p = addrs
+        while let cur = p {
+            p = cur.pointee.ifa_next
+            guard let sa = cur.pointee.ifa_addr, [AF_INET, AF_INET6].contains(Int32(sa.pointee.sa_family)) else { continue }
+            var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            guard getnameinfo(sa, socklen_t(sa.pointee.sa_len), &buf, socklen_t(buf.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
+            found.append((String(cString: cur.pointee.ifa_name), String(cString: buf)))
+        }
+        return hasTailscaleAddress(found)
+    }
+
     static func facts(_ c: IceCandidateStatistics?) -> IceCandidateFacts? {
         c.map { IceCandidateFacts(id: $0.id, address: $0.address, type: $0.candidateType?.rawValue) }
     }

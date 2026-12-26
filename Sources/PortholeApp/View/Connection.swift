@@ -14,6 +14,8 @@ final class Connection: NSObject, RoomDelegate {
     var onRoute: ((RouteInfo?) -> Void)?
     private var sdkReconnecting = false
     private var routeTask: Task<Void, Never>?
+    private var tailscaleTask: Task<Void, Never>?
+    private var overTailscale = false
     let room = Room()
     var onWindows: (([WindowInfo]) -> Void)?
     var onError: ((String) -> Void)?
@@ -61,10 +63,6 @@ final class Connection: NSObject, RoomDelegate {
         return false
     }
 
-    private var overTailscale: Bool {
-        activeAddress.flatMap { splitHostAddress($0) }.map { addressScope($0.host) } == .tailscale
-    }
-
     var hostParticipant: RemoteParticipant? {
         room.remoteParticipants[Participant.Identity(from: "host")]
     }
@@ -108,7 +106,7 @@ final class Connection: NSObject, RoomDelegate {
         case .password: try await connect(via: plan[0])
         case .device:
             let credential = self.credential
-            try await HostSearch.connect(plan: plan, label: label, resolve: { await RouteFinder.resolve($0, budget: $1) }, challenge: { target in
+            try await HostSearch.connect(plan: plan, label: label, onTailscale: { RouteFinder.onTailscale() }, resolve: { await RouteFinder.resolve($0, budget: $1) }, challenge: { target in
                 await RouteFinder.challenge(target.address, credential: credential, expectedID: target.expectedID, budget: target.budget)
             }, connect: { [weak self] target in
                 guard let self else { throw CancellationError() }
@@ -140,9 +138,11 @@ final class Connection: NSObject, RoomDelegate {
         wasConnected = true
         sdkReconnecting = false
         activeAddress = target.address
+        overTailscale = target.scope == .tailscale && RouteFinder.onTailscale()
         VLog.info("route: signaling via \(target.address) (\(signalingRoute(address: target.address)?.kind.label ?? "unknown"))")
         setRoute(signalingRoute(address: target.address), media: false)
         watchRoute()
+        watchTailscale()
     }
 
     private var mediaRouteKnown = false
@@ -182,6 +182,7 @@ final class Connection: NSObject, RoomDelegate {
     private func forgetRoute() {
         mediaRouteKnown = false
         activeAddress = nil
+        overTailscale = false
         setRoute(nil, media: false)
     }
 
@@ -306,6 +307,27 @@ final class Connection: NSObject, RoomDelegate {
         onError?(text)
     }
 
+    private func dropUnproven() async {
+        unproven = true
+        if !establishing { await reconnect(dropFirst: true) }
+    }
+
+    private func watchTailscale() {
+        guard isPaired, tailscaleTask == nil else { return }
+        tailscaleTask = Task { [weak self] in
+            while !Task.isCancelled, self != nil {
+                await self?.leaveStoppedTailscale()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    private func leaveStoppedTailscale() async {
+        guard overTailscale, !closing, !reconnecting, !RouteFinder.onTailscale() else { return }
+        VLog.info("route: this Mac isn't on Tailscale any more; leaving \(hostAddress)")
+        await dropUnproven()
+    }
+
     private func reopenWindows() {
         let queued = pending
         pending = [:]
@@ -358,6 +380,7 @@ final class Connection: NSObject, RoomDelegate {
     func disconnect() async {
         closing = true
         routeTask?.cancel()
+        tailscaleTask?.cancel()
         pause?.cancel()
         clipboardSend?.cancel()
         outbox.finish()
@@ -540,9 +563,8 @@ final class Connection: NSObject, RoomDelegate {
     nonisolated func room(_ room: Room, didStartReconnectWithMode reconnectMode: ReconnectMode) {
         Task { @MainActor in
             guard !self.closing else { return }
-            if self.isPaired, !self.overTailscale {
-                self.unproven = true
-                if !self.establishing { await self.reconnect(dropFirst: true) }
+            if self.isPaired, !(self.overTailscale && RouteFinder.onTailscale()) {
+                await self.dropUnproven()
                 return
             }
             self.sdkReconnecting = true
