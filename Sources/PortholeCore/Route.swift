@@ -229,6 +229,7 @@ public enum ConnectFailure: LocalizedError, Equatable, Sendable {
     case noRoute(String)
     case notFound(String)
     case unreachable(String)
+    case anotherMac
     case unproven(String)
     case forwarded(String)
     case noVideo(String)
@@ -259,6 +260,8 @@ public enum ConnectFailure: LocalizedError, Equatable, Sendable {
             return "Couldn't find \(mac). Check the name, that the Mac is awake, and that both Macs are on the same network or on Tailscale."
         case .unreachable(let mac):
             return "Couldn't reach \(mac). Is Porthole sharing on that Mac? Check that it is awake and that both Macs are on the same network or on Tailscale."
+        case .anotherMac:
+            return "Another Porthole Mac answers at this address. If you reinstalled Porthole there, forget this Mac and pair again."
         case .unproven(let mac):
             return "\(mac) couldn't prove it is the Mac you paired with. Either that Mac no longer has this pairing, or another machine is using its address. To pair again, choose Connect to a Mac… and type the code that Mac shows on its own screen."
         case .forwarded(let mac):
@@ -288,8 +291,9 @@ public enum ConnectFailure: LocalizedError, Equatable, Sendable {
         switch self {
         case .notFound: return 0
         case .unreachable: return 1
-        case .unproven: return 3
-        default: return 2
+        case .anotherMac: return 2
+        case .unproven: return 4
+        default: return 3
         }
     }
 }
@@ -314,7 +318,7 @@ public enum HostSearch {
                 func isAnotherMac(_ hello: HostHello?) -> Bool {
                     guard let expected = target.expectedID, let id = hello?.id, id != expected else { return false }
                     log("route: \(target.address) is another Mac now")
-                    note(.unreachable(label), at: target.address)
+                    note(.anotherMac, at: target.address)
                     return true
                 }
                 let mustProve = target.mustProve || !onTailscale()

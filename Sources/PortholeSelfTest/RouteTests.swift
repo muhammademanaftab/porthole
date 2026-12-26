@@ -332,11 +332,21 @@ func hostSearchTests() {
     let moved = FakeNetwork()
     moved.otherMacs = ["10.0.1.52"]
     let elsewhere = moved.search(plan("10.0.1.52"))
-    expect("host search: another Porthole Mac at the old address means this one isn't reachable there", elsewhere, .unreachable("Mini"))
+    expect("host search: another Porthole Mac at the old address is named as such", elsewhere, .anotherMac)
     check("host search: which keeps the retries going and the pairing", elsewhere?.isFinal == false && elsewhere?.needsPairing == false)
     expect("host search: that Mac is asked nothing but a proof", moved.used, [])
     moved.honest = ["100.101.102.103"]
     expect("host search: and the next address is used", moved.search(plan("10.0.1.52", known: ["100.101.102.103"])), nil)
+    let studio = "10.0.1.52", quiet = "10.0.1.53", video = "10.0.1.54"
+    let reasons = FakeNetwork()
+    reasons.otherMacs = [studio]
+    reasons.honest = [video]
+    reasons.failing = [video: .noVideo("Mini")]
+    func reason(_ addresses: [String]) -> ConnectFailure? {
+        reasons.search(addresses.map { RouteCandidate(address: $0, scope: .local, expectedID: routeHostID) })
+    }
+    expect("host search: an address that doesn't answer hides that neither before nor after it", [reason([studio, quiet]), reason([quiet, studio])], [.anotherMac, .anotherMac])
+    expect("host search: what the right Mac says matters more", [reason([studio, video]), reason([video, studio])], [.noVideo("Mini"), .noVideo("Mini")])
     let renumbered = FakeNetwork()
     renumbered.honest = ["10.0.1.77"]
     let stale = BonjourTXT.host(serviceName: "mini", txt: BonjourTXT.make(name: "Mini", tailscaleIP: nil, localHost: "mini.local", id: routeHostID, lanIP: "10.0.1.52"))!
@@ -355,7 +365,7 @@ func hostSearchTests() {
         let taken = FakeNetwork()
         taken.failing = ["100.101.102.103": failure]
         taken.otherMacs = ["100.101.102.103"]
-        expect("host search: a saved Tailscale address that is another Mac's now isn't reachable either", taken.search(plan("100.101.102.103")), .unreachable("Mini"))
+        expect("host search: a saved Tailscale address that is another Mac's now is named as such too", taken.search(plan("100.101.102.103")), .anotherMac)
         taken.otherMacs = []
         taken.honest = ["100.101.102.103"]
         expect("host search: the paired Mac's own refusal stands", taken.search(plan("100.101.102.103")), failure)
@@ -384,9 +394,10 @@ func connectFailureTests() {
     check("connect failure: every message names the Mac", all.allSatisfy { $0.localizedDescription.contains("Mini") })
     check("connect failure: unreachable uses the pairing wording", ConnectFailure.unreachable("Mini").localizedDescription.hasPrefix("Couldn't reach Mini. Is Porthole sharing on that Mac?"))
     check("connect failure: unproven says so", ConnectFailure.unproven("mini.local").localizedDescription.hasPrefix("mini.local couldn't prove it is the Mac you paired with."))
-    expect("connect failure: only a refusal ends the retries", (all + [.badAddress("x:"), .refused("no"), .unpaired("no")]).map(\.isFinal),
-           [false, false, false, false, false, false, true, true, true])
-    expect("connect failure: these two offer to pair again", (all + [.unpaired("no")]).filter(\.needsPairing), [.unproven("Mini"), .unpaired("no")])
+    expect("connect failure: only a refusal ends the retries", (all + [.anotherMac, .badAddress("x:"), .refused("no"), .unpaired("no")]).map(\.isFinal),
+           [false, false, false, false, false, false, false, true, true, true])
+    expect("connect failure: these two offer to pair again", (all + [.anotherMac, .unpaired("no")]).filter(\.needsPairing), [.unproven("Mini"), .unpaired("no")])
+    check("connect failure: another Mac at the address says how to pair with a reinstalled one", ConnectFailure.anotherMac.localizedDescription.hasSuffix("forget this Mac and pair again."))
     let forwarded = ConnectFailure.forwarded("Mini").localizedDescription
     check("connect failure: a forwarded address suggests Tailscale and not pairing", forwarded.contains("Tailscale") && forwarded.contains("forwards") && !forwarded.contains("pair again"))
     expect("token failure: a 403 from the host is a refusal", ConnectFailure(tokenReply: .refused("wrong"), status: 403, label: "Mini", paired: false), .refused("wrong"))
