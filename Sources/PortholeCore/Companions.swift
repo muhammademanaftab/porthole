@@ -43,6 +43,12 @@ public struct WindowTree: Equatable, Sendable {
 
     public var ids: Set<UInt32> { Set(windows.map(\.id)) }
 
+    public func under(_ window: UInt32) -> Set<UInt32> {
+        var found = Set<UInt32>()
+        while let next = parents.first(where: { !found.contains($0.key) && ($0.value == window || found.contains($0.value)) }) { found.insert(next.key) }
+        return found
+    }
+
     public func opener(of menu: UInt32) -> UInt32? {
         var at = menu
         for _ in windows {
@@ -147,7 +153,7 @@ public struct WindowFacts: Equatable, Sendable {
 
 public enum GuestFamily {
     public static func suspects(of parent: WindowSnapshot, in tree: WindowTree, baseline: Set<UInt32>) -> [WindowSnapshot] {
-        CompanionRules.candidates(of: parent, among: tree.windows, baseline: baseline, excluded: [], appActive: true, isDialog: { _ in true })
+        CompanionRules.candidates(of: parent, among: tree.windows, baseline: baseline.subtracting(tree.under(parent.id)), excluded: [], appActive: true, isDialog: { _ in true })
     }
 
     public static func members(of parent: WindowSnapshot, in tree: WindowTree, baseline: Set<UInt32>,
@@ -156,9 +162,11 @@ public enum GuestFamily {
         var family = Set<UInt32>()
         func joins(_ c: WindowSnapshot) -> Bool {
             if attached.contains(c.id) { return true }
-            if let up = tree.parents[c.id], up != parent.id, !family.contains(up) { return false }
+            let up = tree.parents[c.id]
+            let hangs = up == parent.id || up.map(family.contains) == true
+            guard hangs || up == nil else { return false }
             guard c.pid == parent.pid else { return isPanel(c.owner, of: parent.owner, appActive: appActive) }
-            return facts[parent.id] != nil && belongs(facts[c.id], layer: c.layer)
+            return facts[parent.id] != nil && (belongs(facts[c.id], layer: c.layer) || (hangs && mayHang(facts[c.id])))
         }
         while let next = suspects.first(where: { !family.contains($0.id) && joins($0) }) { family.insert(next.id) }
         return family
@@ -166,6 +174,11 @@ public enum GuestFamily {
 
     private static func isPanel(_ service: String, of app: String, appActive: Bool) -> Bool {
         service.contains("(") ? service.hasSuffix("(\(app))") : appActive
+    }
+
+    private static func mayHang(_ facts: WindowFacts?) -> Bool {
+        guard let facts else { return true }
+        return !facts.document && !facts.minimizable && facts.subrole != nil && facts.subrole != "AXStandardWindow"
     }
 
     private static func belongs(_ facts: WindowFacts?, layer: Int) -> Bool {

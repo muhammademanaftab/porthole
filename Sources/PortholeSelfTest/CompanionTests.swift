@@ -230,6 +230,25 @@ func guestFamilyTests() {
            drawnFamily([10: document, 20: document], tree([over(21, layer: 25), otherDocument, parent], [21: 20])), [])
     expect("guest family: nor one that hangs from a window nobody knows",
            drawnFamily([10: document], tree([over(21, layer: 25), parent], [21: 99])), [])
+    let bubble = facts("AXUnknown")
+    let hung = tree([over(52), over(51), over(20), parent], [51: 10, 52: 51])
+    expect("window tree: what hangs from a window, at any depth", hung.under(10), [51, 52])
+    expect("guest family: a frameless window that hangs from the shared one is, and one that hangs from that",
+           drawnFamily([10: document, 20: document, 51: bubble, 52: bubble], hung), [51, 52])
+    expect("guest family: also when it was open before sharing", drawnFamily([10: document, 51: bubble, 52: bubble], hung, baseline: hung.ids), [51, 52])
+    expect("guest family: a popover, which the app doesn't list, is", drawnFamily([10: document], tree([over(51), parent], [51: 10])), [51])
+    for (name, theirs) in [("a document window", document), ("a new one without a file", facts("AXStandardWindow", close: true, mini: true)),
+                           ("a standard window that can't be minimised", facts("AXStandardWindow", close: true)),
+                           ("a window that shows a file", facts("AXUnknown", document: true)), ("a window the app doesn't describe", facts(nil))] {
+        expect("guest family: \(name) that hangs from the shared one is not, nor what hangs from it",
+               drawnFamily([10: document, 51: theirs, 52: bubble], hung), [])
+    }
+    expect("guest family: nor a frameless window that hangs from another document",
+           drawnFamily([10: document, 20: document, 51: bubble], tree([over(51), over(20), parent], [51: 20])), [])
+    expect("guest family: nor another app's window that claims to hang from the shared one",
+           drawnFamily([10: document], tree([over(51, pid: 200, owner: "Mail"), parent], [51: 10])), [])
+    expect("guest family: nor any when the app doesn't answer", drawnFamily([:], hung), [])
+
     let menu = GuestPointer.menuLayer
     let menus = tree([over(41, layer: menu)], [41: 40, 40: 10], hidden: [over(40, layer: menu), parent])
     expect("window tree: a submenu was opened from the window its menu hangs from", menus.opener(of: 41), 10)

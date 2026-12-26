@@ -71,9 +71,6 @@ enum AXWindows {
             if id == parent { try addSheets(of: w, to: &attached) }
         }
         attached.remove(parent)
-        for s in suspects where s.layer == 0 && facts[s.id] == nil && !attached.contains(s.id) {
-            if try isPopover(s, in: app, over: attached.union([parent])) { attached.insert(s.id) }
-        }
         return (facts, attached)
     }
 
@@ -92,19 +89,6 @@ enum AXWindows {
                   attached.insert(id).inserted else { continue }
             try addSheets(of: c, to: &attached)
         }
-    }
-
-    private static func isPopover(_ w: WindowSnapshot, in app: AXUIElement, over parents: Set<UInt32>) throws -> Bool {
-        var hit: AXUIElement?
-        guard AXUIElementCopyElementAtPosition(app, Float(w.bounds.midX), Float(w.bounds.midY), &hit) == .success else { return false }
-        var found = false
-        for _ in 0..<50 {
-            guard let e = hit, let role = try read(e, kAXRoleAttribute) as? String else { return false }
-            if role == "AXPopover", windowID(e) == w.id { found = true }
-            if role == kAXWindowRole || role == kAXSheetRole { return found && windowID(e).map(parents.contains) == true }
-            hit = try element(e, kAXParentAttribute)
-        }
-        return false
     }
 
     static func isFullscreen(_ w: AXUIElement) -> Bool? {
