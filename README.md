@@ -171,6 +171,8 @@ Guests watch by default. There are two ways to let one type and click:
 
 A guest of a one-window link sees that window with its sheets, dialogs and menus, and not the app's other windows. With control they can type and click there, but system shortcuts are blocked. They cannot unlock or restart the Mac, open the whole screen or pair.
 
+A guest can't use every window of the app: panels with a title bar but no close button, Settings or Find windows that are ordinary windows, and palettes or dialogs that were already open before you shared the window stay out of reach. A dialog that isn't attached to the window, such as the Open panel of some apps, takes the guest's clicks and keys but doesn't show in the browser.
+
 A guest with control can do whatever that window can do. In a terminal, that means running commands as you. Porthole never sends a guest what you copy and blocks the usual paste keys unless the text came from the guest, but a **Paste** command in the window's own menus still pastes the Mac's clipboard. Give control only to people you trust with that window.
 
 ## Commands
