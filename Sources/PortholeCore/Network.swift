@@ -89,6 +89,20 @@ public enum RetryPolicy {
     public static let clipboard = (times: 3, every: 1.0)
 }
 
+public struct HostWatch: Equatable, Sendable {
+    private var sid: String?
+
+    public init() {}
+
+    public mutating func joined(with sid: String?) { self.sid = sid }
+
+    public mutating func isReplaced(by new: String?) -> Bool {
+        guard let new, new != sid else { return false }
+        defer { sid = new }
+        return sid != nil
+    }
+}
+
 public struct RetryNudge: Sendable {
     public static let gap: TimeInterval = 5
     private var last: Date?

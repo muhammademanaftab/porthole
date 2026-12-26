@@ -47,6 +47,7 @@ final class Connection: NSObject, RoomDelegate {
     private var connectedAt: Date?
     private var wasConnected = false
     private var refused = false
+    private var hostWatch = HostWatch()
     private var pause: Task<Void, Never>?
     private var clipboardSend: Task<Void, Never>?
     var onNeedsPairing: (() -> Void)?
@@ -89,6 +90,7 @@ final class Connection: NSObject, RoomDelegate {
                 unproven = false
                 throw ConnectFailure.unreachable(label)
             }
+            hostWatch.joined(with: hostParticipant?.sid?.stringValue)
             VLog.info("connected to \(hostAddress)\(activeAddress.map { $0 == hostAddress ? "" : " via \($0)" } ?? "")")
         } catch {
             if !(error is CancellationError) { VLog.warn("connect to \(hostAddress) failed: \(error.localizedDescription)") }
@@ -337,6 +339,14 @@ final class Connection: NSObject, RoomDelegate {
         for (id, then) in queued where pending[id] == nil { open(id, then: then) }
     }
 
+    @discardableResult
+    private func reopenForNewHost() -> Bool {
+        guard hostWatch.isReplaced(by: hostParticipant?.sid?.stringValue) else { return false }
+        VLog.info("\(hostAddress) left the room and came back; asking for its windows again")
+        reopenWindows()
+        return true
+    }
+
     private lazy var outbox: AsyncStream<(Data, Bool)>.Continuation = {
         let (stream, cont) = AsyncStream<(Data, Bool)>.makeStream(bufferingPolicy: .bufferingNewest(256))
         let room = self.room
@@ -529,7 +539,7 @@ final class Connection: NSObject, RoomDelegate {
     nonisolated func room(_ room: Room, participantDidConnect participant: RemoteParticipant) {
         guard participant.identity?.stringValue == "host" else { return }
         Task { @MainActor in
-            guard self.isLive else { return }
+            guard self.isLive, !self.reopenForNewHost() else { return }
             if !self.listAnswered { self.requestList() }
             for id in self.pending.keys where self.openedReplies[id] == nil { self.ask(id) }
         }
@@ -543,6 +553,11 @@ final class Connection: NSObject, RoomDelegate {
         }
         guard let id = Message.windowID(fromTrackName: publication.name) else { return }
         Task { @MainActor in if self.pending[id] != nil { self.subscribeIfPublished(id) } }
+    }
+
+    nonisolated func room(_ room: Room, participant: RemoteParticipant, didUnpublishTrack publication: RemoteTrackPublication) {
+        guard participant.identity?.stringValue == "host" else { return }
+        Task { @MainActor in if self.isLive { self.reopenForNewHost() } }
     }
 
     nonisolated func room(_ room: Room, participant: RemoteParticipant, didSubscribeTrack publication: RemoteTrackPublication) {
@@ -584,7 +599,13 @@ final class Connection: NSObject, RoomDelegate {
         Task { @MainActor in
             self.sdkReconnecting = false
             guard !self.closing, !self.unproven else { return }
-            if reconnectMode == .full { self.reopenWindows() } else { self.onLink?(.connected) }
+            if reconnectMode == .full {
+                self.hostWatch.joined(with: self.hostParticipant?.sid?.stringValue)
+                self.reopenWindows()
+            } else {
+                self.onLink?(.connected)
+                self.reopenForNewHost()
+            }
         }
     }
 }

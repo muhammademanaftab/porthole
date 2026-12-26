@@ -72,6 +72,19 @@ func networkTests() {
         return nudge.network(i.isMultiple(of: 2) ? "en0" : nil, now: now)
     }.count == 2)
 
+    var watch = HostWatch()
+    watch.joined(with: "PA_1")
+    check("host watch: the host that was there when this Mac joined is no news", !watch.isReplaced(by: "PA_1"))
+    check("host watch: a host that is away for a moment isn't a new one", !watch.isReplaced(by: nil))
+    check("host watch: one that comes back with a new session is, so the windows are asked for again", watch.isReplaced(by: "PA_2"))
+    check("host watch: only once for each session", !watch.isReplaced(by: "PA_2") && !watch.isReplaced(by: nil) && !watch.isReplaced(by: "PA_2"))
+    check("host watch: and again for the next one", watch.isReplaced(by: "PA_3"))
+    watch.joined(with: "PA_4")
+    check("host watch: after a reconnect, which asks for every window itself, the host there is no news", !watch.isReplaced(by: "PA_4"))
+    watch.joined(with: nil)
+    check("host watch: the first host in a room without one gets only the requests that wait", !watch.isReplaced(by: "PA_5"))
+    check("host watch: the one after it is a new one", watch.isReplaced(by: "PA_6"))
+
     let yaml = [
         "port: 7880",
         "bind_addresses:",
