@@ -638,11 +638,13 @@ function norm(e, clamp) {
   return PC.norm(e.clientX, e.clientY, g.rect, g.vw, g.vh, clamp);
 }
 
+const order = PC.createSequence();
+const sendInput = (msg, reliable) => order.now(() => send(msg, reliable));
 const video = $('video');
 const pointer = PC.createPointer(winId, isMac);
 video.addEventListener('contextmenu', e => e.preventDefault());
 function sendMouse(out, e) {
-  for (const o of out) send(o.msg, o.reliable);
+  for (const o of out) sendInput(o.msg, o.reliable);
   if (out.some(o => o.msg.kind === 'down')) video.setPointerCapture(e.pointerId);
   if (out.length) e.preventDefault();
 }
@@ -667,15 +669,15 @@ video.addEventListener('wheel', e => {
   if (!allowed()) return;
   const p = norm(e); if (!p) return;
   const { dx, dy } = PC.scrollDelta(e);
-  send({ t: 'scroll', win: winId, x: p.x, y: p.y, dx, dy });
+  sendInput({ t: 'scroll', win: winId, x: p.x, y: p.y, dx, dy });
   e.preventDefault();
 }, { passive: false });
 
 const heldKeys = new Set();
 function releaseHeld() {
   if (!hostP || !opened || !live()) return;
-  for (const o of pointer.release()) send(o.msg, o.reliable);
-  for (const m of PC.releaseKeys(winId, heldKeys)) send(m);
+  for (const o of pointer.release()) sendInput(o.msg, o.reliable);
+  for (const m of PC.releaseKeys(winId, heldKeys)) sendInput(m);
 }
 function onKey(e, down) {
   if (!showing()) return;
@@ -684,7 +686,7 @@ function onKey(e, down) {
   if (down && !guest && PC.isCopyShortcut(e, isMac)) clip.copying();
   const r = PC.keyMessages(e, down, isMac, winId, heldKeys);
   if (r.prevent) e.preventDefault();
-  for (const m of r.send) send(m);
+  for (const m of r.send) sendInput(m);
 }
 window.addEventListener('keydown', e => onKey(e, true));
 window.addEventListener('keyup', e => onKey(e, false));
@@ -714,18 +716,20 @@ $('clip').addEventListener('click', e => {
 function pageLeft() { releaseHeld(); clip.left(); }
 window.addEventListener('blur', pageLeft);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pageLeft(); });
-window.addEventListener('paste', async e => {
+window.addEventListener('paste', e => {
   if (!showing() || !allowed()) return;
   e.preventDefault();
   const text = e.clipboardData.getData('text');
   const out = clip.paste(text, !!guest);
-  if (out.text) {
-    await room.localParticipant.sendText(text, { topic: PC.CLIP_TOPIC, destinationIdentities: ['host'] });
-    clip.sent(text);
-    await new Promise(r => setTimeout(r, 150));
-  }
-  showClip();
-  if (out.keys) for (const m of PC.pasteKeys(winId)) send(m);
+  order.wait(async () => {
+    if (out.text) {
+      await room.localParticipant.sendText(text, { topic: PC.CLIP_TOPIC, destinationIdentities: ['host'] });
+      clip.sent(text);
+      await new Promise(r => setTimeout(r, 150));
+    }
+    showClip();
+    if (out.keys) for (const m of PC.pasteKeys(winId)) send(m);
+  });
   if (out.unsure) toast('Pasted what the Mac copied. To paste from this computer, click "Copy here", then copy your text again.', true);
 });
 
