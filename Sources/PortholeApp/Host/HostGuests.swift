@@ -36,8 +36,14 @@ func lanAddress() -> String? {
     return pickLANAddress(found)
 }
 
+func windowSnapshot(_ id: UInt32) -> WindowSnapshot? {
+    var ids = [UnsafeRawPointer(bitPattern: UInt(id))]
+    let found = CGWindowListCreateDescriptionFromArray(CFArrayCreate(nil, &ids, 1, nil)) as? [[String: Any]]
+    return found?.first.flatMap(WindowSnapshot.init(cgInfo:))
+}
+
 func bundleOfWindow(_ id: UInt32) -> String? {
-    LiveWindow.lookup(id).flatMap { NSRunningApplication(processIdentifier: $0.pid)?.bundleIdentifier }
+    windowSnapshot(id).flatMap { NSRunningApplication(processIdentifier: $0.pid)?.bundleIdentifier }
 }
 
 @MainActor

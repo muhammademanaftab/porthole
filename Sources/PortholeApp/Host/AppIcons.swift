@@ -6,8 +6,7 @@ enum AppIcons {
     private static var cache: [String: Data] = [:]
 
     static func png(forWindow id: UInt32) -> Data? {
-        guard let info = CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [[String: Any]],
-              let w = info.first.flatMap(WindowSnapshot.init(cgInfo:)), let app = NSRunningApplication(processIdentifier: w.pid),
+        guard let w = windowSnapshot(id), let app = NSRunningApplication(processIdentifier: w.pid),
               WindowFilter.isShareable(layer: w.layer, size: w.bounds.size, owner: WindowOwner(pid: w.pid, bundle: app.bundleIdentifier ?? ""),
                                        myPID: ProcessInfo.processInfo.processIdentifier, myBundle: Bundle.main.bundleIdentifier),
               let url = app.bundleURL else { return nil }
