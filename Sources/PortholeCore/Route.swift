@@ -313,7 +313,14 @@ public enum HostSearch {
             let found: [String]
             if let literal = canonicalLiteral(host) { found = [literal] } else { found = await resolve(host, candidate.budget) }
             for target in RoutePlan.targets(for: candidate, literals: RoutePlan.literals(found)) {
+                func isAnotherMac(_ hello: HostHello?) -> Bool {
+                    guard let expected = target.expectedID, let id = hello?.id, id != expected else { return false }
+                    log("route: \(target.address) is another Mac now")
+                    note(.unreachable(label), at: target.address)
+                    return true
+                }
                 if target.mustProve, case .unconfirmed(let hello) = await challenge(target) {
+                    if isAnotherMac(hello) { continue }
                     log("route: \(target.address) \(hello == nil ? "didn't answer" : "couldn't prove it is this host")")
                     note(hello == nil ? .unreachable(label) : .unproven(label), at: target.address)
                     continue
@@ -322,6 +329,7 @@ public enum HostSearch {
                     try await connect(target)
                     return
                 } catch let failure as ConnectFailure {
+                    if failure.needsPairing, !target.mustProve, case .unconfirmed(let hello) = await challenge(target), isAnotherMac(hello) { continue }
                     if failure.isFinal { throw failure }
                     log("route: \(target.address) failed: \(failure.localizedDescription)")
                     note(failure, at: target.address)

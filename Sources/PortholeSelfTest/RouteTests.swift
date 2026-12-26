@@ -218,6 +218,7 @@ private final class FakeNetwork: @unchecked Sendable {
     var names: [String: [String]] = [:]
     var honest: Set<String> = []
     var impostors: Set<String> = []
+    var otherMacs: Set<String> = []
     var failing: [String: ConnectFailure] = [:]
     var resolved: [String] = []
     var challenged: [String] = []
@@ -234,6 +235,7 @@ private final class FakeNetwork: @unchecked Sendable {
                 }, challenge: { c in
                     self.challenged.append(c.address)
                     let hello = HostHello(name: "Mini", version: 1, id: routeHostID)
+                    if self.otherMacs.contains(c.address) { return .unconfirmed(HostHello(name: "Studio", version: 1, id: "fedcba9876543210")) }
                     if self.honest.contains(c.address) { return .confirmed(hello) }
                     return .unconfirmed(self.impostors.contains(c.address) ? hello : nil)
                 }, connect: { c in
@@ -309,6 +311,30 @@ func hostSearchTests() {
     expect("host search: a Tailscale address heard on the network must prove itself",
            knownTS.search(plan("10.0.1.52", local: [LocalSighting(address: "10.0.1.53", id: routeHostID, tailscaleIP: "100.64.5.5")])), .unproven("Mini"))
     expect("host search: and isn't used without it", knownTS.used, [])
+
+    let moved = FakeNetwork()
+    moved.otherMacs = ["10.0.1.52"]
+    let elsewhere = moved.search(plan("10.0.1.52"))
+    expect("host search: another Porthole Mac at the old address means this one isn't reachable there", elsewhere, .unreachable("Mini"))
+    check("host search: which keeps the retries going and the pairing", elsewhere?.isFinal == false && elsewhere?.needsPairing == false)
+    expect("host search: that Mac is asked nothing but a proof", moved.used, [])
+    moved.honest = ["100.101.102.103"]
+    expect("host search: and the next address is used", moved.search(plan("10.0.1.52", known: ["100.101.102.103"])), nil)
+    let both = FakeNetwork()
+    both.otherMacs = ["10.0.1.52"]
+    both.impostors = ["10.0.1.53"]
+    expect("host search: the right ID with a wrong proof still says so", both.search(plan("10.0.1.52", local: [LocalSighting(address: "10.0.1.53", id: routeHostID)])), .unproven("Mini"))
+    for failure in [ConnectFailure.unpaired("Pair it again."), .unproven("Mini")] {
+        let taken = FakeNetwork()
+        taken.failing = ["100.101.102.103": failure]
+        taken.otherMacs = ["100.101.102.103"]
+        expect("host search: a saved Tailscale address that is another Mac's now isn't reachable either", taken.search(plan("100.101.102.103")), .unreachable("Mini"))
+        taken.otherMacs = []
+        taken.honest = ["100.101.102.103"]
+        expect("host search: the paired Mac's own refusal stands", taken.search(plan("100.101.102.103")), failure)
+        taken.honest = []
+        expect("host search: and so does one without an ID", taken.search(plan("100.101.102.103")), failure)
+    }
 
     let silent = FakeNetwork()
     silent.names = ["mini.local": ["10.0.1.52"]]
