@@ -130,12 +130,20 @@ private func injectedClickTests() {
         ("an arrow", 124, []), ("word left", 123, [.option]), ("line start", 123, cmd), ("escape", 53, []), ("quit the app", 12, cmd), ("a digit", 19, []),
     ]
     for (name, code, mods) in allowed { check("guest keys: \(name) is typed", !GuestKeys.isSystemShortcut(code: code, mods: mods)) }
-    check("guest typing: the shared window has the keyboard", GuestKeys.mayType(frontmostPID: 7, focusedWindow: 40, focusedElementPID: 7, window: 40, owner: 7))
-    check("guest typing: another app is in front", !GuestKeys.mayType(frontmostPID: 9, focusedWindow: 40, focusedElementPID: 9, window: 40, owner: 7))
-    check("guest typing: another window of the app has the keyboard", !GuestKeys.mayType(frontmostPID: 7, focusedWindow: 41, focusedElementPID: 7, window: 40, owner: 7))
-    check("guest typing: Spotlight or another panel holds the text focus", !GuestKeys.mayType(frontmostPID: 7, focusedWindow: 40, focusedElementPID: 300, window: 40, owner: 7))
-    check("guest typing: an app without a readable focused element still types", GuestKeys.mayType(frontmostPID: 7, focusedWindow: 40, focusedElementPID: nil, window: 40, owner: 7))
-    check("guest typing: an unreadable focused window is refused", !GuestKeys.mayType(frontmostPID: 7, focusedWindow: nil, focusedElementPID: 7, window: 40, owner: 7))
+    func mayType(front: Int32? = 7, focused: UInt32? = 40, element: Int32? = 7, family: [UInt32: Int32] = [:]) -> Bool {
+        GuestKeys.mayType(frontmostPID: front, focusedWindow: focused, focusedElementPID: element, window: 40, owner: 7, family: family)
+    }
+    check("guest typing: the shared window has the keyboard", mayType())
+    check("guest typing: another app is in front", !mayType(front: 9, element: 9))
+    check("guest typing: another window of the app has the keyboard", !mayType(focused: 41))
+    check("guest typing: Spotlight or another panel holds the text focus", !mayType(element: 300))
+    check("guest typing: an app without a readable focused element still types", mayType(element: nil))
+    check("guest typing: an unreadable focused window is refused", !mayType(focused: nil))
+    check("guest typing: the window's own sheet or dialog has the keyboard", mayType(focused: 41, family: [41: 7]))
+    check("guest typing: another window does while the sheet is open", !mayType(focused: 42, family: [41: 7]))
+    check("guest typing: its own panel, which a system service draws", mayType(focused: 40, element: 555, family: [50: 555]) && mayType(focused: 50, element: 555, family: [50: 555]))
+    check("guest typing: another service holds the text focus", !mayType(focused: 40, element: 556, family: [50: 555]))
+    check("guest typing: a sheet doesn't count while another app is in front", !mayType(front: 9, focused: 41, family: [41: 7]))
 }
 
 private func guestPointerTests() {

@@ -22,7 +22,7 @@ final class InputInjector {
     func handle(_ m: Message, from who: String, guest companions: Set<UInt32>? = nil) {
         guard let id = m.win, let live = LiveWindow.lookup(id) else { return }
         let focus: () -> Void = { [weak self] in self?.focus(id: id, live: live) }
-        if companions != nil, m.t == .key || m.t == .text, !guestMayType(m, from: who, id: id, live: live, focus: focus) { return }
+        if let companions, m.t == .key || m.t == .text, !guestMayType(m, from: who, id: id, live: live, family: companions, focus: focus) { return }
         let target: ((CGPoint) -> GuestPointer.Target)? = companions.map { companions in
             { Self.target(at: $0, window: id, owner: live.pid, companions: companions) }
         }
@@ -71,10 +71,10 @@ final class InputInjector {
         return landed
     }
 
-    private func guestMayType(_ m: Message, from who: String, id: UInt32, live: LiveWindow, focus: () -> Void) -> Bool {
+    private func guestMayType(_ m: Message, from who: String, id: UInt32, live: LiveWindow, family: Set<UInt32>, focus: () -> Void) -> Bool {
         if m.t == .key, let code = m.code {
             if m.down == false { return held.isHeld(.key(code), by: who) }
-            if Modifiers.flagKeyCodes.contains(code) { return Self.hasKeyboard(id, owner: live.pid) }
+            if Modifiers.flagKeyCodes.contains(code) { return hasKeyboard(id, owner: live.pid, family: family) }
             let mods = Modifiers(rawValue: m.mods ?? 0).union(held.modifiers())
             if GuestKeys.isSystemShortcut(code: code, mods: mods) {
                 Log.info("input: dropped a system shortcut from a share-link guest (key \(code))", .trust)
@@ -85,21 +85,24 @@ final class InputInjector {
                 return false
             }
         }
+        if hasKeyboard(id, owner: live.pid, family: family) { return true }
         guestRaise(focus)
-        let ok = Self.hasKeyboard(id, owner: live.pid)
+        let ok = hasKeyboard(id, owner: live.pid, family: family)
         if !ok { Log.debug("input: dropped a guest's typing because window \(id) doesn't have the keyboard") }
         return ok
     }
 
-    private static func hasKeyboard(_ id: UInt32, owner: pid_t) -> Bool {
-        GuestKeys.mayType(frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
-                          focusedWindow: AXWindows.focusedWindowID(pid: owner),
-                          focusedElementPID: AXWindows.focusedElementPID(), window: id, owner: owner)
+    private func hasKeyboard(_ id: UInt32, owner: pid_t, family: Set<UInt32>) -> Bool {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == owner else { return false }
+        guard let focused = AXWindows.focusedWindowID(pid: owner) else { return false }
+        let owners = family.compactMap { member in LiveWindow.lookup(member).map { (member, $0.pid) } }
+        return GuestKeys.mayType(frontmostPID: owner, focusedWindow: focused, focusedElementPID: AXWindows.focusedElementPID(),
+                                 window: id, owner: owner, family: Dictionary(uniqueKeysWithValues: owners))
     }
 
-    func releaseKeysWithoutKeyboard(of isGuest: (String) -> Bool) {
+    func releaseKeysWithoutKeyboard(of isGuest: (String) -> Bool, family: (UInt32) -> Set<UInt32>) {
         for holder in held.keyHolders where isGuest(holder.who) {
-            if let live = LiveWindow.lookup(holder.window), Self.hasKeyboard(holder.window, owner: live.pid) { continue }
+            if let live = LiveWindow.lookup(holder.window), hasKeyboard(holder.window, owner: live.pid, family: family(holder.window)) { continue }
             Log.debug("input: letting go of the keys guest \(holder.who) held; window \(holder.window) lost the keyboard")
             releaseHeld(by: holder.who, window: holder.window)
         }

@@ -39,10 +39,11 @@ public enum GuestKeys {
         CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true).flatMap(NSEvent.init(cgEvent:))?.characters(byApplyingModifiers: .command)
     }
 
-    public static func mayType(frontmostPID: Int32?, focusedWindow: UInt32?, focusedElementPID: Int32?, window: UInt32, owner: Int32) -> Bool {
-        guard frontmostPID == owner, focusedWindow == window else { return false }
-        if let focusedElementPID, focusedElementPID != owner { return false }
-        return true
+    public static func mayType(frontmostPID: Int32?, focusedWindow: UInt32?, focusedElementPID: Int32?, window: UInt32, owner: Int32,
+                               family: [UInt32: Int32]) -> Bool {
+        guard frontmostPID == owner, let focusedWindow, focusedWindow == window || family[focusedWindow] != nil else { return false }
+        guard let focusedElementPID else { return true }
+        return focusedElementPID == owner || family.values.contains(focusedElementPID)
     }
 }
 

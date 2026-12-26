@@ -486,7 +486,7 @@ final class HostRoom: NSObject, RoomDelegate {
     }
 
     private func pollCompanions() {
-        input.releaseKeysWithoutKeyboard(of: GuestIdentity.isGuest)
+        input.releaseKeysWithoutKeyboard(of: GuestIdentity.isGuest, family: guestFamilies.members)
         let parents = parentIDs.filter { registry.live.contains($0) }
         let withGuests = registry.live.filter { registry.viewers[$0]?.contains(where: GuestIdentity.isGuest) == true }
         let enabled = companionsEnabled()
