@@ -160,16 +160,23 @@ public enum GuestFamily {
                                facts: [UInt32: WindowFacts], attached: Set<UInt32>, appActive: Bool) -> Set<UInt32> {
         let suspects = suspects(of: parent, in: tree, baseline: baseline)
         var family = Set<UInt32>()
+        func isHost(_ w: WindowSnapshot) -> Bool { w.pid == parent.pid && (attached.contains(w.id) || facts[w.id]?.modal == true) }
         func joins(_ c: WindowSnapshot) -> Bool {
             if attached.contains(c.id) { return true }
             let up = tree.parents[c.id]
             let hangs = up == parent.id || up.map(family.contains) == true
             guard hangs || up == nil else { return false }
-            guard c.pid == parent.pid else { return isPanel(c.owner, of: parent.owner, appActive: appActive) }
+            guard c.pid == parent.pid else {
+                return isPanel(c.owner, of: parent.owner, appActive: appActive) && (hangs || suspects.contains { family.contains($0.id) && isHost($0) && fills(c.bounds, $0.bounds) })
+            }
             return facts[parent.id] != nil && (belongs(facts[c.id], layer: c.layer) || (hangs && mayHang(facts[c.id])))
         }
         while let next = suspects.first(where: { !family.contains($0.id) && joins($0) }) { family.insert(next.id) }
         return family
+    }
+
+    private static func fills(_ panel: CGRect, _ host: CGRect) -> Bool {
+        host.insetBy(dx: -2, dy: -2).contains(panel) && panel.width * panel.height * 2 >= host.width * host.height
     }
 
     private static func isPanel(_ service: String, of app: String, appActive: Bool) -> Bool {

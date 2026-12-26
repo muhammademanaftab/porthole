@@ -197,12 +197,33 @@ func guestFamilyTests() {
     expect("guest family: not even when it claims to be attached", family(over(11, pid: 200, owner: "Mail"), nil, attached: [11]), [])
     expect("guest family: a password manager's window never is", family(over(11, layer: 8, bundle: "com.1password.1password"), facts("AXDialog", modal: true)), [])
 
+    func drawnFamily(_ facts: [UInt32: WindowFacts], _ t: WindowTree, attached: Set<UInt32> = [], baseline: Set<UInt32> = [10]) -> Set<UInt32> {
+        GuestFamily.members(of: parent, in: t, baseline: baseline, facts: facts, attached: attached, appActive: true)
+    }
+
     let service = "Open and Save Panel Service"
-    expect("guest family: the app's own panel service window is", family(over(12, pid: 555, owner: "\(service) (Scratch)"), nil), [12])
-    expect("guest family: another app's is not", family(over(12, pid: 555, owner: "\(service) (Mail)"), nil), [])
-    expect("guest family: nor one of an app whose name only starts the same", family(over(12, pid: 555, owner: "\(service) (Scratch Pro)"), nil), [])
-    expect("guest family: one that names no app is while the shared app is in front", family(over(12, pid: 555, owner: service), nil), [12])
-    expect("guest family: and is not otherwise", family(over(12, pid: 555, owner: service), nil, active: false), [])
+    func withPanel(_ owner: String, sheet: [UInt32] = [], facts more: [UInt32: WindowFacts] = [:], at bounds: CGRect? = nil,
+                   parents: [UInt32: UInt32] = [:], active: Bool = true) -> Bool {
+        var panel = over(12, pid: 555, owner: owner)
+        panel.bounds = bounds ?? panel.bounds
+        return GuestFamily.members(of: parent, in: tree([panel, over(11), parent], parents), baseline: [10], facts: more.merging([10: document]) { a, _ in a },
+                                   attached: Set(sheet), appActive: active).contains(12)
+    }
+    check("guest family: a panel service window that fills the window's own sheet is", withPanel(service, sheet: [11]))
+    check("guest family: also when it names the app, even in the background", withPanel("\(service) (Scratch)", sheet: [11], active: false))
+    check("guest family: one that fills the app's modal panel is", withPanel(service, facts: [11: facts("AXDialog", modal: true)]))
+    check("guest family: one that hangs from the shared window is", withPanel(service, parents: [12: 10]))
+    check("guest family: one that fills nothing is not, whatever it is called", !withPanel(service) && !withPanel("\(service) (Scratch)"))
+    check("guest family: nor one that only fills a tool window", !withPanel(service, facts: [11: dialog]))
+    check("guest family: nor one that hangs from another window", !withPanel(service, sheet: [11], parents: [12: 20]))
+    check("guest family: nor another app's over the sheet", !withPanel("\(service) (Mail)", sheet: [11]))
+    check("guest family: nor one of an app whose name only starts the same", !withPanel("\(service) (Scratch Pro)", sheet: [11]))
+    check("guest family: nor one that names no app while the shared app is in the background", !withPanel(service, sheet: [11], active: false))
+    check("guest family: nor a larger one that merely covers the sheet", !withPanel(service, sheet: [11], at: CGRect(x: 380, y: 180, width: 500, height: 400)))
+    check("guest family: nor a small one on the sheet", !withPanel(service, sheet: [11], at: CGRect(x: 420, y: 220, width: 100, height: 80)))
+    let drop = over(14, pid: 555, owner: service, layer: GuestPointer.menuLayer)
+    expect("guest family: the panel service's hidden window is when one of its menus is open",
+           drawnFamily([10: document], tree([drop, over(11), parent], [14: 12], hidden: [over(12, pid: 555, owner: service)]), attached: [11]), [11, 12])
 
     let all = [over(11), over(12, layer: 25), parent]
     expect("guest family: an app that doesn't answer has none",
@@ -217,9 +238,6 @@ func guestFamilyTests() {
     expect("window tree: a window that only its parent link names is added", drawn.ids, [10, 31, 32])
     expect("window tree: also the parent of that one", tree([glass, parent], [32: 31, 31: 30], hidden: [hiddenAlert, over(30)]).ids, [10, 30, 31, 32])
     expect("window tree: one that can't be looked up is left out", tree([glass, parent], [32: 31]).ids, [10, 32])
-    func drawnFamily(_ facts: [UInt32: WindowFacts], _ t: WindowTree, attached: Set<UInt32> = [], baseline: Set<UInt32> = [10]) -> Set<UInt32> {
-        GuestFamily.members(of: parent, in: t, baseline: baseline, facts: facts, attached: attached, appActive: true)
-    }
     expect("guest family: an alert that the system draws in a window of its own is, with that window",
            drawnFamily([10: document, 31: facts("AXDialog", modal: true)], drawn), [31, 32])
     expect("guest family: such an alert that was open before sharing is not, nor its drawing",

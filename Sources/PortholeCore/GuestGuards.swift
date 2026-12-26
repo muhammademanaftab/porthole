@@ -87,8 +87,8 @@ public enum GuestPointer {
         guard let top, top.bounds.contains(p) else { return .elsewhere }
         if top.id == window { return .window }
         if companions.contains(top.id) { return .companion }
-        guard top.pid == owner, top.layer == menuLayer else { return .elsewhere }
-        guard let opener = opener(top) else { return .companion }
+        guard top.layer == menuLayer else { return .elsewhere }
+        guard let opener = opener(top) else { return top.pid == owner ? .companion : .elsewhere }
         return opener == window || companions.contains(opener) ? .companion : .elsewhere
     }
 
