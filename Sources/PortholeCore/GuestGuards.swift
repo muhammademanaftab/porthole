@@ -170,36 +170,32 @@ public struct GuestAllowance: Equatable, Sendable {
 public struct GuestRequestLimit: Equatable, Sendable {
     public static let interval: Double = 0.8
 
-    private struct Guest: Equatable, Sendable {
-        var servedAt: [Message.Kind: Double] = [:]
-        var messages = GuestAllowance(perSecond: 300, burst: 600)
-        var icons = GuestAllowance(perSecond: 10, burst: 60)
+    private struct Link: Equatable, Sendable {
+        var messages = GuestAllowance(perSecond: 600, burst: 1200)
+        var icons = GuestAllowance(perSecond: 20, burst: 240)
+        var requests: [Message.Kind: GuestAllowance] = [:]
         var logLines = GuestAllowance(perSecond: 1, burst: 20)
     }
 
-    private var guests: [String: Guest] = [:]
+    private var links: [String: Link] = [:]
 
     public init() {}
 
     public mutating func allows(_ kind: Message.Kind, from who: String, now: Double, release: Bool = false) -> Bool {
-        var guest = guests[who] ?? Guest()
-        defer { guests[who] = guest }
-        guard guest.messages.take(now: now) || release else { return false }
+        let id = GuestIdentity.linkID(who) ?? ""
+        var link = links[id] ?? Link()
+        defer { links[id] = link }
+        guard link.messages.take(now: now) || release else { return false }
         switch kind {
-        case .icon: return guest.icons.take(now: now)
-        case .list, .open, .ask:
-            if let at = guest.servedAt[kind], now - at < Self.interval { return false }
-            guest.servedAt[kind] = now
-            return true
+        case .icon: return link.icons.take(now: now)
+        case .list, .open, .ask, .thumb: return link.requests[kind, default: GuestAllowance(perSecond: 5, burst: 20)].take(now: now)
         default: return true
         }
     }
 
     public mutating func mayLog(_ who: String, now: Double) -> Bool {
-        guests[who, default: Guest()].logLines.take(now: now)
+        links[GuestIdentity.linkID(who) ?? "", default: Link()].logLines.take(now: now)
     }
-
-    public mutating func left(_ who: String) { guests[who] = nil }
 }
 
 public extension PortholeEventTag {

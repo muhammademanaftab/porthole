@@ -276,44 +276,44 @@ private func guestPasteTests() {
 }
 
 private func guestRequestLimitTests() {
-    var limit = GuestRequestLimit()
-    check("guest requests: the first list is answered", limit.allows(.list, from: "g", now: 100))
-    check("guest requests: an open right after it too, as the page sends both", limit.allows(.open, from: "g", now: 100))
-    check("guest requests: a second list at once is not", !limit.allows(.list, from: "g", now: 100.1))
-    check("guest requests: another guest has its own allowance", limit.allows(.list, from: "h", now: 100.1))
+    let g = "guest-0a1b2c3d-aaaaaa", other = "guest-ffffffff-aaaaaa"
+    func viewer(_ i: Int) -> String { "guest-0a1b2c3d-viewer\(i)" }
     var page = GuestRequestLimit()
-    check("guest requests: every try of the page's own retry gets through, even when some arrive early",
-          (0..<10).allSatisfy { page.allows(.list, from: "g", now: 200 + Double($0) - ($0 % 2 == 1 ? 0.1 : 0)) })
-    var flood = GuestRequestLimit()
-    expect("guest requests: a flood of 1000 a second for ten seconds is answered about once a second",
-           (0..<10_000).filter { flood.allows(.list, from: "g", now: 300 + Double($0) / 1000) }.count, 13)
-    for kind in [Message.Kind.key, .mouse, .close, .thumb] {
-        check("guest requests: \(kind.rawValue) has no wait of its own", flood.allows(kind, from: "g", now: 320) && flood.allows(kind, from: "g", now: 320))
-    }
-    check("guest requests: a second ask at once is not answered", flood.allows(.ask, from: "g", now: 320) && !flood.allows(.ask, from: "g", now: 320.1))
-    flood.left("g")
-    check("guest requests: a guest who left is forgotten", flood.allows(.list, from: "g", now: 320))
+    check("guest requests: twenty viewers of one link who open it at the same time are all answered",
+          (0..<20).allSatisfy { page.allows(.list, from: viewer($0), now: 100) && page.allows(.open, from: viewer($0), now: 100) })
+    var retry = GuestRequestLimit()
+    check("guest requests: every try of four pages' own retries gets through",
+          (0..<40).allSatisfy { retry.allows(.open, from: viewer($0 % 4), now: 200 + Double($0 / 4)) })
 
-    func served(_ kind: Message.Kind, perSecond: Int, seconds: Int, release: Bool = false) -> Int {
+    func served(_ kind: Message.Kind, perSecond: Int, seconds: Int, clients: Int = 1, release: Bool = false) -> Int {
         var limit = GuestRequestLimit()
-        return (0..<(perSecond * seconds)).filter { limit.allows(kind, from: "g", now: 500 + Double($0) / Double(perSecond), release: release) }.count
+        return (0..<(perSecond * seconds)).filter { limit.allows(kind, from: viewer($0 % clients), now: 500 + Double($0) / Double(perSecond), release: release) }.count
     }
-    expect("guest flood: the page's 60 moves a second all get through", served(.mouse, perSecond: 60, seconds: 60), 3600)
-    expect("guest flood: moves, scrolling and typing together too", served(.mouse, perSecond: 290, seconds: 60), 17_400)
+    for kind in [Message.Kind.list, .open, .ask, .thumb] {
+        let one = served(kind, perSecond: 1000, seconds: 10), many = served(kind, perSecond: 1000, seconds: 10, clients: 1000)
+        check("guest flood: \(kind.rawValue) is answered about five times a second for a link", (65...72).contains(one))
+        expect("guest flood: and no more often with a thousand client names", many, one)
+    }
+    for kind in [Message.Kind.key, .mouse, .close] {
+        check("guest requests: \(kind.rawValue) has no wait of its own", page.allows(kind, from: g, now: 320) && page.allows(kind, from: g, now: 320))
+    }
+    expect("guest flood: the 60 moves a second of eight viewers all get through", served(.mouse, perSecond: 480, seconds: 60, clients: 8), 28_800)
+    expect("guest flood: moves, scrolling and typing of one together too", served(.mouse, perSecond: 290, seconds: 60), 17_400)
     let moves = served(.mouse, perSecond: 5000, seconds: 10)
-    check("guest flood: 5000 a second are cut to about 300 a second", (3550...3650).contains(moves))
+    check("guest flood: 5000 a second are cut to about 600 a second", (7100...7300).contains(moves))
+    expect("guest flood: with many client names too", served(.mouse, perSecond: 5000, seconds: 10, clients: 1000), moves)
     expect("guest flood: letting go of what is held always gets through", served(.mouse, perSecond: 5000, seconds: 2, release: true), 10_000)
-    let icons = served(.icon, perSecond: 1000, seconds: 10)
-    check("guest flood: icons are cut to about ten a second", (155...165).contains(icons))
+    let icons = served(.icon, perSecond: 1000, seconds: 10, clients: 50)
+    check("guest flood: icons are cut to about twenty a second", (430...445).contains(icons))
     var lists = GuestRequestLimit()
-    check("guest flood: the 24 icons the page asks for after each list are sent", (0..<2).allSatisfy { list in
-        (0..<24).allSatisfy { _ in lists.allows(.icon, from: "g", now: 600 + Double(list)) }
+    check("guest flood: the 24 icons a page asks for after its list are sent to ten viewers at once", (0..<10).allSatisfy { v in
+        (0..<24).allSatisfy { _ in lists.allows(.icon, from: viewer(v), now: 600) }
     })
     var busy = GuestRequestLimit()
-    for _ in 0..<2000 { _ = busy.allows(.mouse, from: "g", now: 700) }
-    check("guest flood: another guest isn't held up", !busy.allows(.mouse, from: "g", now: 700) && busy.allows(.mouse, from: "h", now: 700))
-    check("guest flood: it ends when the flood does", busy.allows(.mouse, from: "g", now: 701))
+    for _ in 0..<3000 { _ = busy.allows(.mouse, from: g, now: 700) }
+    check("guest flood: guests of another link aren't held up", !busy.allows(.mouse, from: g, now: 700) && busy.allows(.mouse, from: other, now: 700))
+    check("guest flood: it ends when the flood does", busy.allows(.mouse, from: g, now: 701))
     var lines = 0
-    for i in 0..<10_000 where busy.mayLog("g", now: 800 + Double(i) / 1000) { lines += 1 }
-    check("guest flood: refusals fill the log with about a line a second", (28...31).contains(lines))
+    for i in 0..<10_000 where busy.mayLog(viewer(i), now: 800 + Double(i) / 1000) { lines += 1 }
+    check("guest flood: refusals fill the log with about a line a second for a link", (28...31).contains(lines))
 }

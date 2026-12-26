@@ -1,6 +1,7 @@
 import AppKit
 import LiveKit
 import PortholeCore
+import ScreenCaptureKit
 
 @MainActor
 final class HostRoom: NSObject, RoomDelegate {
@@ -56,6 +57,7 @@ final class HostRoom: NSObject, RoomDelegate {
     private var guestsSeen: Set<String> = []
     private var guestRequests = GuestRequestLimit()
     private var guestListing: (at: Double, windows: Task<[WindowInfo], Error>)?
+    private var guestLookup: (at: Double, windows: Task<[SCWindow], Error>)?
     private var trackSender = TrackPlanSender()
     private var trackRetry: Task<Void, Never>?
     private(set) var isConnected = false
@@ -208,7 +210,6 @@ final class HostRoom: NSObject, RoomDelegate {
                 self.controlling.remove(who)
                 self.asking[who] = nil
                 self.guestsSeen.remove(who)
-                self.guestRequests.left(who)
                 self.onGuestsChanged?()
             }
             await self.updateTrackPermissions()
@@ -344,6 +345,20 @@ final class HostRoom: NSObject, RoomDelegate {
         return try await windows.value
     }
 
+    private func shareableForGuests() async throws -> [SCWindow] {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let last = guestLookup, now - last.at < GuestRequestLimit.interval { return try await last.windows.value }
+        let windows = Task { try await WindowCatalog.shareable(onScreenOnly: false) }
+        guestLookup = (now, windows)
+        return try await windows.value
+    }
+
+    private func findWindow(_ id: UInt32, for who: String, offered: Bool) async -> SCWindow? {
+        if offered { return try? await WindowCatalog.window(id: id) }
+        let windows = try? await GuestIdentity.isGuest(who) ? shareableForGuests() : WindowCatalog.shareable(onScreenOnly: false)
+        return windows?.first { $0.windowID == id }
+    }
+
     private func guestParent(of child: UInt32) -> UInt32? {
         tracker.parent(of: child).flatMap { guestFamilies.has(child, of: $0) ? $0 : nil }
     }
@@ -358,9 +373,9 @@ final class HostRoom: NSObject, RoomDelegate {
             await send(reply, to: who)
             return
         }
-        let found = offered ? (try? await WindowCatalog.window(id: id)) ?? nil
-            : (try? await WindowCatalog.shareable(onScreenOnly: false))?.first { $0.windowID == id }
-        guard let found, !(companion && CompanionRules.isBlocked(found.owningApplication?.bundleIdentifier)) else {
+        let opened = registry.live.contains(id) || registry.starting.contains(id)
+        let found = opened ? nil : await findWindow(id, for: who, offered: offered)
+        guard opened || (found != nil && !(companion && CompanionRules.isBlocked(found?.owningApplication?.bundleIdentifier))) else {
             var reply = Message(.error); reply.win = id; reply.msg = "That window can't be shared."
             await send(reply, to: who)
             return
@@ -413,7 +428,7 @@ final class HostRoom: NSObject, RoomDelegate {
                     let attached = session.pid.map { AXWindows.attachedWindowIDs(parent: id, pid: $0) } ?? []
                     baselines[id] = WindowParents.tree(Self.onScreenWindows()).ids.subtracting(attached)
                 }
-                if !companion { shared[id] = WindowInfo(id: id, app: found.owningApplication?.applicationName ?? "", title: found.title ?? "",
+                if !companion, let found { shared[id] = WindowInfo(id: id, app: found.owningApplication?.applicationName ?? "", title: found.title ?? "",
                                         bundle: found.owningApplication?.bundleIdentifier, w: found.frame.width, h: found.frame.height) }
                 applyPrefs()
                 onChange?()
