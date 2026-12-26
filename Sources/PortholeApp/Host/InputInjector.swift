@@ -4,7 +4,7 @@ import PortholeCore
 
 struct GuestWindows {
     var family: () -> Set<UInt32>
-    var refresh: () -> Void
+    var refresh: () -> Bool
 }
 
 @MainActor
@@ -12,6 +12,7 @@ final class InputInjector {
     private let source: CGEventSource? = PortholeEventTag.source()
     private var held = HeldInput()
     private var pace = GuestPace()
+    private var presses = GuestPresses()
     private var slowApps = SlowApps()
     var guestMayPaste: (String) -> Bool = { _ in false }
     var guestRefused: (String, String) -> Void = { _, _ in }
@@ -29,12 +30,12 @@ final class InputInjector {
     func handle(_ m: Message, from who: String, guest: GuestWindows? = nil) {
         guard let id = m.win, let live = LiveWindow.lookup(id) else { return }
         let focus: () -> Void = { [weak self] in self?.focus(id: id, live: live) }
-        if let guest, m.t == .key || m.t == .text, !guestMayType(m, from: who, id: id, live: live, windows: guest, focus: focus) { return }
+        if let guest, m.t == .key || m.t == .text, !guestMayType(m, from: who, id: id, live: live, windows: guest) { return }
         let target: ((CGPoint) -> GuestPointer.Target)? = guest.map { guest in
             { Self.target(at: $0, window: id, owner: live.pid, companions: guest.family()) }
         }
         switch m.t {
-        case .mouse: mouse(m, from: who, window: id, bounds: live.bounds, focus: focus, target: target, refresh: guest?.refresh ?? {})
+        case .mouse: mouse(m, from: who, window: id, bounds: live.bounds, focus: focus, target: target, refresh: guest?.refresh ?? { true })
         case .scroll: scroll(m, bounds: live.bounds, target: target)
         case .key: key(m, from: who, window: id, guest: guest != nil, focus: guest == nil ? focus : {})
         case .text: text(m, focus: guest == nil ? focus : {})
@@ -71,16 +72,16 @@ final class InputInjector {
     }
 
     private func guestPoint(_ kind: Message.MouseKind, at p: CGPoint, button: HeldInput.Item, from who: String, window id: UInt32,
-                            target: (CGPoint) -> GuestPointer.Target, refresh: () -> Void, focus: () -> Void) -> CGPoint? {
-        if kind == .down, target(p) == .elsewhere { refresh() }
-        if kind == .down, target(p) != .companion { guestRaise(focus) { target(p) != .elsewhere } }
+                            target: (CGPoint) -> GuestPointer.Target, refresh: () -> Bool, focus: () -> Void) -> CGPoint? {
+        if kind == .down, target(p) != .elsewhere || refresh(), target(p) != .companion { guestRaise(focus) { target(p) != .elsewhere } }
         let pressedElsewhere = (kind == .drag || kind == .up) && held.window(of: button, by: who) != id
         let landed = GuestPointer.point(kind, at: p, allowed: !pressedElsewhere && target(p) != .elsewhere, last: held.point(of: button, by: who))
+        if kind == .down { presses.pressed(who, landed: landed != nil) }
         if landed == nil { Log.debug("input: dropped a guest's \(kind.rawValue) because something else is there") }
         return landed
     }
 
-    private func guestMayType(_ m: Message, from who: String, id: UInt32, live: LiveWindow, windows: GuestWindows, focus: () -> Void) -> Bool {
+    private func guestMayType(_ m: Message, from who: String, id: UInt32, live: LiveWindow, windows: GuestWindows) -> Bool {
         if m.t == .key, let code = m.code {
             if m.down == false { return held.isHeld(.key(code), by: who) }
             if Modifiers.flagKeyCodes.contains(code) { return hasKeyboard(id, owner: live.pid, family: windows.family()) }
@@ -94,11 +95,15 @@ final class InputInjector {
                 return false
             }
         }
+        guard presses.mayType(who) else {
+            Log.debug("input: dropped a guest's typing because its last click didn't land")
+            return false
+        }
         if hasKeyboard(id, owner: live.pid, family: windows.family()) { return true }
         guard mayAsk(live.pid) else { return false }
-        windows.refresh()
+        _ = windows.refresh()
         if hasKeyboard(id, owner: live.pid, family: windows.family()) { return true }
-        guestRaise(focus)
+        guestRaise { activate(live.pid) }
         let ok = hasKeyboard(id, owner: live.pid, family: windows.family())
         if !ok { Log.debug("input: dropped a guest's typing because window \(id) doesn't have the keyboard") }
         return ok
@@ -112,8 +117,10 @@ final class InputInjector {
         defer { slowApps.asked(owner, from: start, to: ProcessInfo.processInfo.systemUptime) }
         guard let focused = AXWindows.focusedWindowID(pid: owner) else { return false }
         let owners = family.compactMap { member in windowSnapshot(member).map { (member, $0.pid) } }
-        return GuestKeys.mayType(frontmostPID: owner, focusedWindow: focused, focusedElementPID: AXWindows.focusedElementPID(),
-                                 window: id, owner: owner, family: Dictionary(uniqueKeysWithValues: owners))
+        let element = AXWindows.focusedElementPID()
+        let service = element.flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier }
+        return GuestKeys.mayType(frontmostPID: owner, focusedWindow: focused, focusedElementPID: element,
+                                 inPanelService: service.map(CompanionRules.isPanelService) ?? false, window: id, owner: owner, family: Dictionary(uniqueKeysWithValues: owners))
     }
 
     func releaseKeysWithoutKeyboard(of isGuest: (String) -> Bool, family: (UInt32) -> Set<UInt32>) {
@@ -124,12 +131,15 @@ final class InputInjector {
         }
     }
 
+    private func activate(_ pid: pid_t) {
+        AXUIElementSetAttributeValue(AXWindows.app(pid), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
+        NSRunningApplication(processIdentifier: pid)?.activate()
+    }
+
     private func focus(id: UInt32, live: LiveWindow) {
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if front == live.pid && AXWindows.focusedWindowID(pid: live.pid) == id { return }
-        let app = AXWindows.app(live.pid)
-        AXUIElementSetAttributeValue(app, kAXFrontmostAttribute as CFString, kCFBooleanTrue)
-        NSRunningApplication(processIdentifier: live.pid)?.activate()
+        activate(live.pid)
         if let w = AXWindows.window(id: id, pid: live.pid) {
             AXUIElementSetMessagingTimeout(w, 0.5)
             AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
@@ -141,12 +151,13 @@ final class InputInjector {
     func isRelease(_ m: Message, from who: String) -> Bool { held.isRelease(m, by: who) }
 
     func releaseHeld(by who: String? = nil, window: UInt32? = nil) {
+        if let who, window == nil { presses.left(who) }
         let releases = held.drop(by: who, window: window)
         for e in InjectedRelease.events(releases, mods: held.modifiers(), source: source) { e.post(tap: .cghidEventTap) }
     }
 
     private func mouse(_ m: Message, from who: String, window id: UInt32, bounds: CGRect, focus: () -> Void,
-                       target: ((CGPoint) -> GuestPointer.Target)? = nil, refresh: () -> Void = {}) {
+                       target: ((CGPoint) -> GuestPointer.Target)? = nil, refresh: () -> Bool = { true }) {
         var p = globalPoint(nx: m.x ?? 0.5, ny: m.y ?? 0.5, windowBounds: bounds)
         let btn = MouseMapping.number(m)
         let kind = m.kind ?? .move

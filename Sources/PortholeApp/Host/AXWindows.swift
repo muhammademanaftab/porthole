@@ -57,8 +57,8 @@ enum AXWindows {
         return (v as! AXUIElement)
     }
 
-    static func family(of parent: UInt32, pid: pid_t, suspects: [WindowSnapshot]) -> (facts: [UInt32: WindowFacts], attached: Set<UInt32>) {
-        (try? readFamily(of: parent, pid: pid, suspects: suspects.filter { $0.pid == pid })) ?? ([:], [])
+    static func family(of parent: UInt32, pid: pid_t, suspects: [WindowSnapshot]) -> (facts: [UInt32: WindowFacts], attached: Set<UInt32>)? {
+        try? readFamily(of: parent, pid: pid, suspects: suspects.filter { $0.pid == pid })
     }
 
     private static func readFamily(of parent: UInt32, pid: pid_t, suspects: [WindowSnapshot]) throws -> (facts: [UInt32: WindowFacts], attached: Set<UInt32>) {
@@ -80,7 +80,8 @@ enum AXWindows {
                            modal: try read(w, kAXModalAttribute) as? Bool ?? false,
                            closeButton: try element(w, kAXCloseButtonAttribute) != nil,
                            minimizable: try minimize.map { try read($0, kAXEnabledAttribute) as? Bool ?? true } ?? false,
-                           document: (try read(w, kAXDocumentAttribute) as? String)?.isEmpty == false)
+                           document: (try read(w, kAXDocumentAttribute) as? String)?.isEmpty == false,
+                           identifier: try read(w, kAXIdentifierAttribute) as? String)
     }
 
     private static func addSheets(of e: AXUIElement, to attached: inout Set<UInt32>) throws {

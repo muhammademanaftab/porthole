@@ -145,9 +145,15 @@ public struct WindowFacts: Equatable, Sendable {
     public var closeButton: Bool
     public var minimizable: Bool
     public var document: Bool
+    public var identifier: String?
 
-    public init(subrole: String?, modal: Bool, closeButton: Bool, minimizable: Bool, document: Bool) {
+    public init(subrole: String?, modal: Bool, closeButton: Bool, minimizable: Bool, document: Bool, identifier: String? = nil) {
         self.subrole = subrole; self.modal = modal; self.closeButton = closeButton; self.minimizable = minimizable; self.document = document
+        self.identifier = identifier
+    }
+
+    public var isFilePanel: Bool {
+        ["open-panel", "save-panel"].contains(identifier) && !closeButton && !minimizable && !document
     }
 }
 
@@ -160,7 +166,7 @@ public enum GuestFamily {
                                facts: [UInt32: WindowFacts], attached: Set<UInt32>, appActive: Bool) -> Set<UInt32> {
         let suspects = suspects(of: parent, in: tree, baseline: baseline)
         var family = Set<UInt32>()
-        func isHost(_ w: WindowSnapshot) -> Bool { w.pid == parent.pid && (attached.contains(w.id) || facts[w.id]?.modal == true) }
+        func isHost(_ w: WindowSnapshot) -> Bool { w.pid == parent.pid && (attached.contains(w.id) || facts[w.id]?.modal == true || facts[w.id]?.isFilePanel == true) }
         func joins(_ c: WindowSnapshot) -> Bool {
             if attached.contains(c.id) { return true }
             let up = tree.parents[c.id]
@@ -191,7 +197,7 @@ public enum GuestFamily {
     private static func belongs(_ facts: WindowFacts?, layer: Int) -> Bool {
         guard let facts else { return layer > 0 }
         guard !facts.document, let subrole = facts.subrole else { return false }
-        if facts.modal { return true }
+        if facts.modal || facts.isFilePanel { return true }
         guard !facts.minimizable else { return false }
         switch subrole {
         case "AXStandardWindow": return false
@@ -204,6 +210,7 @@ public enum GuestFamily {
 
 public struct GuestFamilies: Equatable, Sendable {
     private var members: [UInt32: Set<UInt32>] = [:]
+    private var judged: [UInt32: Set<UInt32>] = [:]
 
     public init() {}
 
@@ -211,10 +218,16 @@ public struct GuestFamilies: Equatable, Sendable {
 
     public func has(_ child: UInt32, of parent: UInt32) -> Bool { members(of: parent).contains(child) }
 
-    public mutating func set(_ children: Set<UInt32>, of parent: UInt32) { members[parent] = children }
+    public mutating func set(_ children: Set<UInt32>, of parent: UInt32, judged ids: Set<UInt32> = []) {
+        members[parent] = children
+        judged[parent] = ids
+    }
+
+    public func haveJudged(_ ids: Set<UInt32>, of parent: UInt32) -> Bool { ids.isSubset(of: judged[parent] ?? []) }
 
     public mutating func keep(parents: Set<UInt32>, onScreen: Set<UInt32>) {
         members = members.filter { parents.contains($0.key) }.mapValues { $0.intersection(onScreen) }
+        judged = judged.filter { parents.contains($0.key) }
     }
 }
 

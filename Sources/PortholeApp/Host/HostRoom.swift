@@ -295,7 +295,7 @@ final class HostRoom: NSObject, RoomDelegate {
             guard let id = m.win, registry.acceptsInput(id, from: who) else { return }
             if WholeMac.isScreen(id) { screenInput(m, id, from: who); return }
             input.handle(m, from: who, guest: guest.map { _ in
-                GuestWindows(family: { [weak self] in self?.guestFamilies.members(of: id) ?? [] }, refresh: { [weak self] in self?.refreshGuestFamily(of: id) })
+                GuestWindows(family: { [weak self] in self?.guestFamilies.members(of: id) ?? [] }, refresh: { [weak self] in self?.refreshGuestFamily(of: id) ?? false })
             })
             sessions[id]?.noteInput()
             await warnIfLocked(who)
@@ -551,28 +551,29 @@ final class HostRoom: NSObject, RoomDelegate {
         }
     }
 
-    private func refreshGuestFamily(of id: UInt32) {
-        let start = ProcessInfo.processInfo.systemUptime
-        guard guestPaces[id, default: GuestPace()].mayWork(now: start) else { return }
+    private func refreshGuestFamily(of id: UInt32) -> Bool {
         let windows = Self.onScreenWindowsWithBundles()
+        guard let w = windows.first(where: { $0.id == id }) else { return false }
         let before = guestFamilies
-        if let w = windows.first(where: { $0.id == id }) {
-            findGuestFamily(of: w, in: WindowParents.tree(windows), appActive: w.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier)
-        }
-        guestPaces[id, default: GuestPace()].worked(from: start, to: ProcessInfo.processInfo.systemUptime)
+        let judged = findGuestFamily(of: w, in: WindowParents.tree(windows), appActive: w.pid == NSWorkspace.shared.frontmostApplication?.processIdentifier)
         if guestFamilies != before { Task { await updateTrackPermissions() } }
+        return judged
     }
 
-    private func findGuestFamily(of parent: WindowSnapshot, in tree: WindowTree, appActive: Bool) {
+    @discardableResult
+    private func findGuestFamily(of parent: WindowSnapshot, in tree: WindowTree, appActive: Bool) -> Bool {
         let baseline = baselines[parent.id] ?? tracker.parent(of: parent.id).flatMap { baselines[$0] } ?? []
         let suspects = GuestFamily.suspects(of: parent, in: tree, baseline: baseline)
-        guard !suspects.isEmpty else { guestFamilies.set([], of: parent.id); return }
+        let ids = Set(suspects.map(\.id))
+        guard !suspects.isEmpty else { guestFamilies.set([], of: parent.id); return true }
         let start = ProcessInfo.processInfo.systemUptime
-        guard guestPaces[parent.id, default: GuestPace()].mayWork(now: start) else { return }
+        guard guestPaces[parent.id, default: GuestPace()].mayWork(now: start) else { return guestFamilies.haveJudged(ids, of: parent.id) }
         let found = AXWindows.family(of: parent.id, pid: parent.pid, suspects: suspects)
         guestPaces[parent.id, default: GuestPace()].worked(from: start, to: ProcessInfo.processInfo.systemUptime)
+        guard let found else { guestFamilies.set([], of: parent.id); return false }
         guestFamilies.set(GuestFamily.members(of: parent, in: tree, baseline: baseline, facts: found.facts, attached: found.attached, appActive: appActive),
-                          of: parent.id)
+                          of: parent.id, judged: ids)
+        return true
     }
 
     private func apply(_ actions: [CompanionTracker.Action]) async {

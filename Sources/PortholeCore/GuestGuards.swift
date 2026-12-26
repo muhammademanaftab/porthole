@@ -105,6 +105,20 @@ public enum GuestPointer {
     }
 }
 
+public struct GuestPresses: Equatable, Sendable {
+    private var missed: Set<String> = []
+
+    public init() {}
+
+    public func mayType(_ who: String) -> Bool { !missed.contains(who) }
+
+    public mutating func pressed(_ who: String, landed: Bool) {
+        if landed { missed.remove(who) } else { missed.insert(who) }
+    }
+
+    public mutating func left(_ who: String) { missed.remove(who) }
+}
+
 public struct GuestPace: Equatable, Sendable {
     public static let longestWait: Double = 0.15
     public static let restFactor: Double = 10

@@ -143,6 +143,19 @@ private func injectedClickTests() {
     check("guest typing: another window does while the sheet is open", !mayType(focused: 42, family: [41: 7]))
     check("guest typing: its own panel, which a system service draws", mayType(focused: 40, element: 555, family: [50: 555]) && mayType(focused: 50, element: 555, family: [50: 555]))
     check("guest typing: another service holds the text focus", !mayType(focused: 40, element: 556, family: [50: 555]))
+    check("guest typing: in an open or save panel, whose fields belong to the panel service",
+          GuestKeys.mayType(frontmostPID: 7, focusedWindow: 41, focusedElementPID: 555, inPanelService: true, window: 40, owner: 7, family: [41: 7]))
+    check("guest typing: not when that panel isn't the window's own",
+          !GuestKeys.mayType(frontmostPID: 7, focusedWindow: 41, focusedElementPID: 555, inPanelService: true, window: 40, owner: 7, family: [:]))
+    var presses = GuestPresses()
+    check("guest typing: before any click", presses.mayType("g"))
+    presses.pressed("g", landed: false)
+    check("guest typing: not after a click that didn't land, another guest still may", !presses.mayType("g") && presses.mayType("h"))
+    presses.pressed("g", landed: true)
+    check("guest typing: again once a click lands", presses.mayType("g"))
+    presses.pressed("g", landed: false)
+    presses.left("g")
+    expect("guest typing: a guest who left is forgotten", presses, GuestPresses())
     check("guest typing: a sheet doesn't count while another app is in front", !mayType(front: 9, focused: 41, family: [41: 7]))
 }
 

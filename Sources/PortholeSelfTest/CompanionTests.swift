@@ -202,6 +202,14 @@ func guestFamilyTests() {
     }
 
     let service = "Open and Save Panel Service"
+    for name in ["open-panel", "save-panel"] {
+        var panel = facts("AXStandardWindow")
+        panel.identifier = name
+        expect("guest family: a free-standing \(name) is", family(over(11), panel), [11])
+        panel.closeButton = true
+        expect("guest family: a window with a close button that is only called \(name) is not", family(over(11), panel), [])
+    }
+    expect("guest family: another plain window without a close button is not", family(over(11), facts("AXStandardWindow")), [])
     func withPanel(_ owner: String, sheet: [UInt32] = [], facts more: [UInt32: WindowFacts] = [:], at bounds: CGRect? = nil,
                    parents: [UInt32: UInt32] = [:], active: Bool = true) -> Bool {
         var panel = over(12, pid: 555, owner: owner)
@@ -275,6 +283,10 @@ func guestFamilyTests() {
 
     var families = GuestFamilies()
     families.set([11, 12], of: 10)
+    check("guest families: windows no one has looked at yet aren't judged", !families.haveJudged([11], of: 10) && families.haveJudged([], of: 10))
+    families.set([11, 12], of: 10, judged: [11, 12, 13])
+    check("guest families: those looked at are, in the family or not", families.haveJudged([11, 13], of: 10) && !families.haveJudged([11, 14], of: 10)
+          && !families.haveJudged([11], of: 20))
     expect("guest families: a window's own", families.members(of: 10), [11, 12])
     expect("guest families: another window has none", families.members(of: 20), [])
     check("guest families: the parent of a dialog", families.has(11, of: 10) && !families.has(11, of: 20) && !families.has(13, of: 10))
