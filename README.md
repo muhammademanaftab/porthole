@@ -190,7 +190,7 @@ porthole env             # every setting
 ## Security
 
 - **Pairing.** The 6-digit code is used in a key exchange and never crosses the network. The pairing secret crosses it once, encrypted.
-- **Paired Macs check each other.** The Mac you view from sends no pairing secret and connects only to an address that proves it is the Mac you paired with. An address that a router forwards cannot prove that, so it is not supported. Use Tailscale instead.
+- **Paired Macs check each other.** The Mac you view from never sends the pairing secret, and it connects only to the Mac you paired with. An address has to prove that before Porthole connects to it. Only a saved Tailscale address skips this while Tailscale is on; there the encrypted answer proves it. An address that a router forwards cannot prove it, so it is not supported. Use Tailscale instead.
 - **Passwords prove less.** A connection with the browser password, from a browser or from Porthole, cannot check which machine answers.
 - **What is encrypted.** Video, sound, input and clipboard are encrypted by WebRTC. The web page and the connection set-up are not:
 
