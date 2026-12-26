@@ -60,7 +60,13 @@ The tests cannot cover capture, typing or the windows themselves, so try those b
 
 - **With one Mac:** build the app with `scripts/bundle.sh`, open `dist/Porthole.app`, turn on **Settings › Sharing › Share this Mac**, then open `http://localhost:7878` in a browser on the same Mac. This exercises the host: capture, input, sound, clipboard and share links.
 - **With two Macs:** install the app on both and pair them. Changes to pairing, discovery and the viewer's windows need this.
-- `PORTHOLE_HOME=/some/folder` runs a second instance with its own settings and pairings, so testing does not touch your real ones. `porthole env` lists every setting.
+- `PORTHOLE_HOME=/some/folder` keeps `config.json`, this Mac's ID, the Macs paired with it, share links, guess limits and state files in another folder. It does not isolate a second Porthole:
+  - Settings, the Keychain, logs and the watchdog are shared with your real one.
+  - The ports are the same until you change them in that folder's `config.json`.
+  - A copy that starts sharing stops another run of the same copy.
+  - The watchdog looks only in the usual folder and would restart such a run after a minute. Turn off **Keep Porthole running on this Mac** first.
+  - An app started from Terminal opens itself again without the variable. Quit Porthole, then use `open --env PORTHOLE_HOME=/some/folder dist/Porthole.app`.
+- `porthole env` lists every setting.
 - `porthole doctor` checks permissions, ports and pairing on the Mac it runs on.
 
 With ad hoc signing macOS asks for Screen Recording and Accessibility again after every rebuild. A self-signed code-signing certificate named "Porthole Dev" in your keychain avoids that (see the README).

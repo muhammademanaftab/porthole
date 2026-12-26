@@ -14,13 +14,13 @@ public struct EnvFlag: Equatable, Sendable {
 
 public enum EnvFlags {
     public static let all: [EnvFlag] = [
-        EnvFlag("PORTHOLE_HOME", "host, viewer", "folder for identity, pairing, config and markers (a second, isolated instance)", "~/Library/Application Support/Porthole"),
+        EnvFlag("PORTHOLE_HOME", "host, viewer", "folder for config.json, this Mac's ID, the Macs paired with it, share links, guess limits and state files; settings, the Keychain, logs and the watchdog stay shared, and the ports are the same unless that config.json changes them", "~/Library/Application Support/Porthole"),
         EnvFlag("PORTHOLE_LOG", "host, viewer", "debug: verbose (debug-level) lines for this process, like Settings > Verbose logging", "info"),
         EnvFlag("PORTHOLE_VERBOSE", "host, viewer", "1: the same as PORTHOLE_LOG=debug", "0"),
         EnvFlag("PORTHOLE_HOSTING", "app", "0 or 1: whether this run shares this Mac (the host role), without changing the saved Share this Mac switch", "the saved switch (off on a new install)"),
         EnvFlag("PORTHOLE_WATCHDOG", "host", "0 or 1: whether the watchdog watches this run, without changing the saved Keep running switch", "the saved switch"),
         EnvFlag("PORTHOLE_WATCHDOG_HANG_SECS", "watchdog", "seconds without a heartbeat before the watchdog samples and kills a hung host (at least 15)", "60"),
-        EnvFlag("PORTHOLE_STAGE_IDLE_SECS", "host", "seconds the empty Stage waits before it is released (at least 5)", "600"),
+        EnvFlag("PORTHOLE_STAGE_IDLE_SECS", "host", "seconds the empty Stage waits before it is released (at least 5, at most 86400, which is a day)", "600"),
         EnvFlag("PORTHOLE_ENCODE_LOG", "host", "1: log every encoder sample (cost, fps, capture scale)", "0"),
         EnvFlag("PORTHOLE_ENCODE_BUDGET_MS", "host", "encode cost per frame above which the capture scale steps down", "30"),
         EnvFlag("PORTHOLE_TEXT_BATCH", "host", "how committed text (dictation, input methods, Paste as Keystrokes) is typed: 0 = one key pair per character; 1 or unset = key pairs carrying up to 200 UTF-16 units; a number = that many units (at most 2000)", "200"),
