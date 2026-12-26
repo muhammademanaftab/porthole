@@ -7,7 +7,7 @@ final class Stage {
     private var display: CGVirtualDisplay?
     private(set) var displayID: CGDirectDisplayID?
     var matched: [CGDirectDisplayID] = []
-    private var parked: [UInt32: (pid: pid_t, home: CGPoint, size: CGSize?)] = [:]
+    private var parked: [UInt32: (pid: pid_t, home: CGPoint?, size: CGSize?)] = [:]
     private var nextSlot = 0
     private var emptySince: Date?
     private var idleTimer: Timer?
@@ -15,7 +15,7 @@ final class Stage {
 
     var bounds: CGRect? { displayID.map { CGDisplayBounds($0) } }
     var isReady: Bool { displayID != nil }
-    var parkedCount: Int { parked.count }
+    var parkedCount: Int { parked.values.filter { $0.home != nil }.count }
     var idleSince: Date? { emptySince }
     var idleLimit: Double { idleSeconds }
 
@@ -186,17 +186,24 @@ final class Stage {
         Log.info("stage: parked window \(id) at \(target), scale \(LiveWindow.lookup(id)?.scale ?? 0)", .stage)
     }
 
+    func rememberSize(_ id: UInt32) {
+        guard parked[id] == nil, let live = LiveWindow.lookup(id),
+              let size = AXWindows.window(id: id, pid: live.pid).flatMap(AXWindows.size) else { return }
+        parked[id] = (live.pid, nil, size)
+    }
+
     func unpark(_ id: UInt32) {
         guard let entry = parked.removeValue(forKey: id) else { return }
         let moved = AXWindows.window(id: id, pid: entry.pid).map { Self.putBack($0, home: entry.home, size: entry.size) } ?? false
-        Log.info(moved ? "stage: unparked window \(id) back to \(entry.home)" : "stage: could not move window \(id) back; it closed or moved", .stage)
+        let place = entry.home.map { "back to \($0)" } ?? "at its old size"
+        Log.info(moved ? "stage: unparked window \(id) \(place)" : "stage: could not put window \(id) \(place); it closed or moved", .stage)
         if parked.isEmpty { nextSlot = 0 }
     }
 
-    private static func putBack(_ w: AXUIElement, home: CGPoint, size: CGSize?) -> Bool {
+    private static func putBack(_ w: AXUIElement, home: CGPoint?, size: CGSize?) -> Bool {
         AXUIElementSetMessagingTimeout(w, 0.5)
         if let size { AXWindows.setSize(w, size) }
-        guard AXWindows.setPosition(w, home) else { return false }
+        if let home, !AXWindows.setPosition(w, home) { return false }
         if let size, AXWindows.size(w) != size { AXWindows.setSize(w, size) }
         return true
     }

@@ -302,6 +302,8 @@ final class HostRoom: NSObject, RoomDelegate {
             if m.t == .resize {
                 guard resizes.offer(id, ResizeJob(message: m, who: who)) else { return }
                 while let job = resizes.next(id) {
+                    guard registry.acceptsInput(id, from: job.who) else { continue }
+                    if tracker.parent(of: id) == nil { stage.rememberSize(id) }
                     if let r = input.resize(job.message), PortalSizing.hostShouldReply(asked: r.asked, actual: r.actual) {
                         var reply = Message(.sized)
                         reply.win = id; reply.w = r.actual.width; reply.h = r.actual.height
