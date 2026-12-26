@@ -182,7 +182,7 @@ enum ViewerTools {
         let entry = list[n - 1]
         withWindows(entry.host) { address, windows in
             guard let w = RecentPortals.match(entry, in: windows) else {
-                fail("\(entry.app) — \(entry.title) isn't open on \(entry.hostName) any more. porthole ls \(address) lists what is.")
+                fail("\(entry.app): \(entry.title) isn't open on \(entry.hostName) any more. porthole ls \(address) lists what is.")
                 finish(1)
             }
             launch(address, w)

@@ -184,7 +184,7 @@ public struct WholeMacApprovals: Equatable, Sendable {
     public private(set) var pending: [String: Double] = [:]
     public var timeout: Double
 
-    public static let offMessage = "Whole Mac is turned off on this Mac (Settings › Sharing This Mac)."
+    public static let offMessage = "Whole Mac is turned off on this Mac (Settings › Sharing)."
     public static let notAllowedMessage = "Only paired Macs and viewers with the password can see the whole Mac."
     public static let declinedMessage = "Someone on the host declined Whole Mac."
     public static let unansweredMessage = "Nobody answered on the host. Ask again when someone is there, or set Whole Mac to Always."
