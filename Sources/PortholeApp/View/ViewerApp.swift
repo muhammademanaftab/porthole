@@ -323,7 +323,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         guard let w = connectWindow else { return }
         let alert = NSAlert()
         alert.messageText = "Forget \(host.name)?"
-        alert.informativeText = "This Mac's pairing or saved password for \(host.name) is deleted. To connect again you need a new pairing code from that Mac."
+        alert.informativeText = "This Mac's pairing or saved password for \(host.name) is deleted. To connect again you need a new pairing code or the browser password from that Mac."
         alert.addButton(withTitle: "Forget")
         alert.addButton(withTitle: "Cancel")
         alert.beginSheetModal(for: w) { [weak self, weak w] answer in
