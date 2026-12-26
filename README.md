@@ -89,6 +89,8 @@ scripts/bundle.sh && cp -R dist/Porthole.app /Applications/
 scripts/install-cli.sh
 ```
 
+If Porthole is already in `/Applications`, quit it and delete it before the `cp`. Copying over it leaves old files inside the app.
+
 `install-cli.sh` links `porthole` into `~/bin` or `/usr/local/bin`; pass `--dir DIR` for another folder on your PATH.
 
 The app is signed with a certificate named "Porthole Dev" if your keychain has one, and ad hoc otherwise. With ad hoc signing macOS asks for the permissions below again after every rebuild, so a self-signed code-signing certificate with that name saves time.
@@ -112,7 +114,7 @@ While a Mac is shared, a small background agent called the watchdog opens Portho
 ### Update
 
 1. Choose **Quit Porthole** in the menu.
-2. Replace `Porthole.app` in `/Applications` with the new one, and clear the download flag as above.
+2. Delete the old `Porthole.app` from `/Applications`, move the new one there, and clear the download flag as above.
 3. Open it. Settings and pairings are kept.
 4. Update your other Macs too. Some fixes are in the Mac you share, others in the Mac you view from.
 
@@ -132,6 +134,8 @@ Links to one window that were made with 0.1.0 stop working. Make new ones.
    tccutil reset All io.github.muhammademanaftab.porthole
    ```
 
+   The first folder also holds `Tiles`, the small apps that give shared windows their own Dock icons. If you kept one of them in the Dock, remove it there.
+
 4. In Keychain Access, delete the items whose names start with "Porthole".
 5. On your other Macs, unpair this one (**Paired Macs…** in the menu) and forget it (see below).
 
@@ -139,7 +143,8 @@ Links to one window that were made with 0.1.0 stop working. Make new ones.
 
 | Place | What is there |
 |---|---|
-| `~/Library/Application Support/Porthole` | The browser password and ports (`config.json`), paired Macs, share links, limits on wrong guesses, the LiveKit server's settings and log |
+| `~/Library/Application Support/Porthole` | The browser password and ports (`config.json`), this Mac's ID, the Macs paired with it, share links, limits on wrong guesses, recently opened windows, the LiveKit server's settings and log, and the small apps behind the Dock icons of shared windows (`Tiles`) |
+| `~/Library/Preferences/io.github.muhammademanaftab.porthole.plist` | Settings and the list of Macs you view |
 | `~/Library/Logs/Porthole` | Porthole's logs. Nothing is uploaded |
 | Keychain | Pairing secrets and saved passwords for the Macs you view |
 | `Porthole.app/Contents/Library/LaunchAgents` | The watchdog agent. Nothing is put in `~/Library/LaunchAgents` |
@@ -153,7 +158,7 @@ Links to one window that were made with 0.1.0 stop working. Make new ones.
 - **Browser:** open `http://<mac>:7878` and enter the password from the menu (**Copy Password**). When you copy something on the shared Mac, click **Copy here** in the page to get it on your computer. Browsers ask for that click on plain HTTP pages.
 - **Share a link:** menu › **Share Window…**.
 - **Unpair:** on the Mac you share, menu › **Paired Macs…**, or `porthole unpair <name>`. The other Mac loses access at once.
-- **Forget a Mac you view:** right-click it in the Connect window and choose **Forget This Mac…**. This deletes the pairing or the saved password on the Mac you are using. To connect again you need a new code.
+- **Forget a Mac you view:** right-click it in the Connect window and choose **Forget This Mac…**. This deletes the pairing and any saved password on the Mac you are using. To connect again you need a new code or the browser password.
 
 ### Share links and guests
 
@@ -162,7 +167,7 @@ A link opens in any browser on your network or tailnet, without the password. It
 Guests watch by default. There are two ways to let one type and click:
 
 - **Allow one guest.** A guest can ask for control, and a notice on the shared Mac asks you. Your answer lasts until the guest leaves. A view-only link always asks.
-- **Allow Remote Control** (in the menu, off by default). While it is on, guests of links made with **Guests may type and click** get control at once. Turning it off takes control away from every guest. It changes nothing for view-only links.
+- **Allow Remote Control** (in the menu, off by default). While it is on, guests of links made with **Guests may type and click** get control at once. Guests of view-only links still have to ask. Turning it off takes control away from every guest, also from one you allowed yourself.
 
 A guest of a one-window link sees that window with its sheets, dialogs and menus, and not the app's other windows. With control they can type and click there, but system shortcuts are blocked. They cannot unlock or restart the Mac, open the whole screen or pair.
 
