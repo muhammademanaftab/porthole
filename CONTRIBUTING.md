@@ -66,7 +66,7 @@ The tests cannot cover capture, typing or the windows themselves, so try those b
   - A copy that starts sharing stops another run of the same copy.
   - The watchdog looks only in the usual folder and would restart such a run after a minute. Turn off **Keep Porthole running on this Mac** first.
   - An app started from Terminal opens itself again without the variable. Quit Porthole, then use `open --env PORTHOLE_HOME=/some/folder dist/Porthole.app`.
-- `porthole env` lists every setting.
+- `porthole env` lists every `PORTHOLE_*` variable.
 - `porthole doctor` checks permissions, ports and pairing on the Mac it runs on.
 
 With ad hoc signing macOS asks for Screen Recording and Accessibility again after every rebuild. A self-signed code-signing certificate named "Porthole Dev" in your keychain avoids that (see the README).
