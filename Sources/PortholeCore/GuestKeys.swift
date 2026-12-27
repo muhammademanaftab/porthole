@@ -39,6 +39,15 @@ public enum GuestKeys {
         CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true).flatMap(NSEvent.init(cgEvent:))?.characters(byApplyingModifiers: .command)
     }
 
+    public static func foreignMenu(in tree: WindowTree, window: UInt32, family: Set<UInt32>) -> Bool {
+        tree.windows.contains { menu in
+            guard menu.layer == GuestPointer.menuLayer, menu.bounds.width >= CompanionRules.minSize.width,
+                  menu.bounds.height >= CompanionRules.minSize.height else { return false }
+            guard let opener = tree.opener(of: menu.id) else { return true }
+            return opener != window && !family.contains(opener)
+        }
+    }
+
     public static func mayType(frontmostPID: Int32?, focusedWindow: UInt32?, focusedElementPID: Int32?, inPanelService: Bool = false,
                                window: UInt32, owner: Int32, family: [UInt32: Int32]) -> Bool {
         guard frontmostPID == owner, let focusedWindow, focusedWindow == window || family[focusedWindow] != nil else { return false }

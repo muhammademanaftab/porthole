@@ -14,6 +14,8 @@ final class InputInjector {
     private var pace = GuestPace()
     private var presses = GuestPresses()
     private var slowApps = SlowApps()
+    private var menuPace = GuestPace()
+    private var menus: WindowTree?
     var guestMayPaste: (String) -> Bool = { _ in false }
     var guestRefused: (String, String) -> Void = { _, _ in }
     private var axWindows: [UInt32: AXUIElement] = [:]
@@ -100,6 +102,10 @@ final class InputInjector {
             return false
         }
         if hasKeyboard(id, owner: live.pid, family: windows.family()) { return true }
+        guard !foreignMenu(id, family: windows.family()) else {
+            Log.debug("input: dropped a guest's typing because a menu that isn't window \(id)'s is open")
+            return false
+        }
         guard mayAsk(live.pid) else { return false }
         _ = windows.refresh()
         if hasKeyboard(id, owner: live.pid, family: windows.family()) { return true }
@@ -118,7 +124,17 @@ final class InputInjector {
         return work()
     }
 
+    private func foreignMenu(_ id: UInt32, family: Set<UInt32>) -> Bool {
+        let start = ProcessInfo.processInfo.systemUptime
+        if menuPace.mayWork(now: start) {
+            menus = WindowParents.tree(HostRoom.onScreenWindows().filter { $0.layer == GuestPointer.menuLayer })
+            menuPace.worked(from: start, to: ProcessInfo.processInfo.systemUptime)
+        }
+        return menus.map { GuestKeys.foreignMenu(in: $0, window: id, family: family) } ?? false
+    }
+
     private func hasKeyboard(_ id: UInt32, owner: pid_t, family: Set<UInt32>) -> Bool {
+        guard !foreignMenu(id, family: family) else { return false }
         guard mayAsk(owner), NSWorkspace.shared.frontmostApplication?.processIdentifier == owner else { return false }
         let start = ProcessInfo.processInfo.systemUptime
         defer { slowApps.asked(owner, from: start, to: ProcessInfo.processInfo.systemUptime) }

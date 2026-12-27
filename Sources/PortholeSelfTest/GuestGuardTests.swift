@@ -14,6 +14,7 @@ func guestGuardTests() {
     guestModifierTests()
     guestPasteTests()
     guestRequestLimitTests()
+    guestMenuTests()
 }
 
 private func injectedTextTests() {
@@ -318,4 +319,27 @@ private func guestRequestLimitTests() {
     var lines = 0
     for i in 0..<10_000 where busy.mayLog(viewer(i), now: 800 + Double(i) / 1000) { lines += 1 }
     check("guest flood: refusals fill the log with about a line a second for a link", (28...31).contains(lines))
+}
+
+private func guestMenuTests() {
+    func window(_ id: UInt32, pid: Int32 = 100, layer: Int = 0, size: CGFloat = 200) -> WindowSnapshot {
+        WindowSnapshot(id: id, pid: pid, owner: "App", layer: layer, bounds: CGRect(x: 50, y: 50, width: size, height: size))
+    }
+    func menu(_ id: UInt32, pid: Int32 = 100, size: CGFloat = 200) -> WindowSnapshot { window(id, pid: pid, layer: GuestPointer.menuLayer, size: size) }
+    func foreign(_ windows: [WindowSnapshot], parents: [UInt32: UInt32] = [:], hidden: [WindowSnapshot] = []) -> Bool {
+        let tree = WindowTree(onScreen: windows, parents: { ids in parents.filter { ids.contains($0.key) } }, lookup: { id in hidden.first { $0.id == id } })
+        return GuestKeys.foreignMenu(in: tree, window: 10, family: [11])
+    }
+    check("guest menus: no menu is open", !foreign([window(10), window(11), window(20, pid: 200)]) && !foreign([]))
+    check("guest menus: the shared window's right-click menu takes a guest's keys", !foreign([menu(30), window(10)], parents: [30: 10]))
+    check("guest menus: also when only the menus were listed", !foreign([menu(30)], parents: [30: 10], hidden: [window(10)]))
+    check("guest menus: and a submenu of it", !foreign([menu(31), menu(30), window(10)], parents: [31: 30, 30: 10]))
+    check("guest menus: and a pop-up button's menu in its dialog", !foreign([menu(30), window(11), window(10)], parents: [30: 11]))
+    check("guest menus: a menu from the menu bar doesn't", foreign([menu(30), window(10)]))
+    check("guest menus: nor a submenu of it", foreign([menu(31), menu(30), window(10)], parents: [31: 30]))
+    check("guest menus: nor a menu of another window of the app", foreign([menu(30), window(20), window(10)], parents: [30: 20]))
+    check("guest menus: nor another app's", foreign([menu(30, pid: 200), window(20, pid: 200), window(10)], parents: [30: 20]) && foreign([menu(30, pid: 200), window(10)]))
+    check("guest menus: a foreign menu counts while the window's own is open too", foreign([menu(30), menu(40, pid: 200), window(10)], parents: [30: 10]))
+    check("guest menus: a tiny window at that height isn't a menu", !foreign([menu(30, pid: 200, size: 23), window(10)]) && foreign([menu(30, pid: 200, size: 24), window(10)]))
+    check("guest menus: nor is a window at another height", !foreign([window(30, pid: 200, layer: 25), window(31, pid: 200, layer: 3), window(10)]))
 }

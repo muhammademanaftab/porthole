@@ -92,9 +92,11 @@ final class HostRoom: NSObject, RoomDelegate {
         clipTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pollClipboard() }
         }
-        companionTimer = Timer.scheduledTimer(withTimeInterval: CompanionRules.pollSeconds, repeats: true) { [weak self] _ in
+        let companions = Timer(timeInterval: CompanionRules.pollSeconds, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.pollCompanions() }
         }
+        RunLoop.main.add(companions, forMode: .common)
+        companionTimer = companions
         try await join()
     }
 
@@ -510,7 +512,7 @@ final class HostRoom: NSObject, RoomDelegate {
         onChange?()
     }
 
-    private static func onScreenWindows() -> [WindowSnapshot] {
+    static func onScreenWindows() -> [WindowSnapshot] {
         let info = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
         return info.compactMap(WindowSnapshot.init(cgInfo:))
     }
