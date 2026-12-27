@@ -7,15 +7,18 @@ public enum GuestKeys {
     static let arrows: Set<UInt16> = [123, 124, 125, 126]
     static let digits: Set<UInt16> = [18, 19, 20, 21, 23, 22, 26, 28, 25, 29]
     static let functionKeys: Set<UInt16> = [122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111]
-    static let systemKeys: Set<UInt16> = [127, 129, 130, 131, 144, 145, 160, 176, 177, 178, 179]
+    static let systemKeys: Set<UInt16> = [63, 127, 129, 130, 131, 144, 145, 160, 176, 177, 178, 179]
     static let q: UInt16 = 12
     static let d: UInt16 = 2
     static let v: UInt16 = 9
+    static let slash: UInt16 = 44
+    static let backticks: Set<UInt16> = [10, 50]
     static let insert: UInt16 = 114
 
-    public static func isSystemShortcut(code: UInt16, mods: Modifiers) -> Bool {
+    public static func isSystemShortcut(code: UInt16, character: String?, shifted: String?, mods: Modifiers) -> Bool {
         if systemKeys.contains(code) { return true }
         let command = mods.contains(.command), control = mods.contains(.control), option = mods.contains(.option), shift = mods.contains(.shift)
+        let typed = Set([character, shift ? shifted : nil].compactMap { $0?.lowercased() })
         if code == space && (command || control) { return true }
         if code == tab && command { return true }
         if code == escape && command && option { return true }
@@ -24,8 +27,10 @@ public enum GuestKeys {
         if digits.contains(code) && command && shift { return true }
         if functionKeys.contains(code) && (control || command) { return true }
         if code == 103 || code == 111 { return true }
-        if code == q && command && (control || shift) { return true }
-        if code == d && command && option { return true }
+        if (code == q || typed.contains("q")) && command && (control || shift) { return true }
+        if (code == d || typed.contains("d")) && command && option { return true }
+        if (code == slash || !typed.isDisjoint(with: ["/", "?"])) && command && shift { return true }
+        if (backticks.contains(code) || typed.contains("`")) && command { return true }
         return false
     }
 
@@ -35,8 +40,9 @@ public enum GuestKeys {
         return code == v || character?.lowercased() == "v"
     }
 
-    public static func character(for code: UInt16) -> String? {
-        CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true).flatMap(NSEvent.init(cgEvent:))?.characters(byApplyingModifiers: .command)
+    public static func character(for code: UInt16, with mods: NSEvent.ModifierFlags = .command) -> String? {
+        guard !Modifiers.flagKeyCodes.contains(code) else { return nil }
+        return CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: true).flatMap(NSEvent.init(cgEvent:))?.characters(byApplyingModifiers: mods)
     }
 
     public static func foreignMenu(in tree: WindowTree, window: UInt32, family: Set<UInt32>) -> Bool {

@@ -125,14 +125,15 @@ private func injectedClickTests() {
         ("screenshot", 21, [.command, .shift]), ("lock screen", 12, [.command, .control]), ("log out", 12, [.command, .shift]),
         ("menu bar focus", 120, ctrl), ("the Dock", 2, [.command, .option]), ("the Mission Control key", 160, []), ("show desktop", 103, []),
         ("the Spotlight key", 129, []), ("special key 176", 176, []), ("special key 177", 177, []), ("special key 178", 178, []), ("the Globe key", 179, []),
-        ("the power key", 127, []), ("the brightness up key", 144, []), ("the brightness down key", 145, []),
+        ("the Fn key", 63, []), ("the power key", 127, []), ("the brightness up key", 144, []), ("the brightness down key", 145, []),
     ]
-    for (name, code, mods) in blocked { check("guest keys: \(name) is a system shortcut", GuestKeys.isSystemShortcut(code: code, mods: mods)) }
+    for (name, code, mods) in blocked { check("guest keys: \(name) is a system shortcut", isShortcut(code, mods)) }
     let allowed: [(String, UInt16, Modifiers)] = [
         ("a letter", 0, []), ("space", 49, []), ("shift-space", 49, [.shift]), ("tab", 48, []), ("copy", 8, cmd), ("save", 1, cmd),
         ("an arrow", 124, []), ("word left", 123, [.option]), ("line start", 123, cmd), ("escape", 53, []), ("quit the app", 12, cmd), ("a digit", 19, []),
     ]
-    for (name, code, mods) in allowed { check("guest keys: \(name) is typed", !GuestKeys.isSystemShortcut(code: code, mods: mods)) }
+    for (name, code, mods) in allowed { check("guest keys: \(name) is typed", !isShortcut(code, mods)) }
+    guestLayoutTests()
     func mayType(front: Int32? = 7, focused: UInt32? = 40, element: Int32? = 7, family: [UInt32: Int32] = [:]) -> Bool {
         GuestKeys.mayType(frontmostPID: front, focusedWindow: focused, focusedElementPID: element, window: 40, owner: 7, family: family)
     }
@@ -160,6 +161,34 @@ private func injectedClickTests() {
     presses.left("g")
     expect("guest typing: a guest who left is forgotten", presses, GuestPresses())
     check("guest typing: a sheet doesn't count while another app is in front", !mayType(front: 9, focused: 41, family: [41: 7]))
+}
+
+private func isShortcut(_ code: UInt16, _ mods: Modifiers, _ character: String? = nil, _ shifted: String? = nil) -> Bool {
+    GuestKeys.isSystemShortcut(code: code, character: character, shifted: shifted, mods: mods)
+}
+
+private func guestLayoutTests() {
+    let cmd: Modifiers = [.command]
+    let blocked: [(String, UInt16, String?, String?, Modifiers)] = [
+        ("the Help menu", 44, "/", "?", [.command, .shift]), ("the Help menu on an unreadable layout", 44, nil, nil, [.command, .shift]),
+        ("the Help menu where ? is on another key", 27, "ß", "?", [.command, .shift]), ("the Help menu where / is on another key", 26, "/", "|", [.command, .shift]),
+        ("the Help menu where / needs Shift", 47, ":", "/", [.command, .shift]),
+        ("the next window", 50, "`", "~", cmd), ("the window before", 50, "`", "~", [.command, .shift]), ("the next window on a layout with < there", 50, "<", ">", cmd),
+        ("the next window on the extra key of European keyboards", 10, "§", "±", cmd), ("the next window where ` is on another key", 42, "`", "£", cmd),
+        ("the window before where ` needs Shift", 33, "@", "`", [.command, .shift]), ("the next window with Option", 50, "`", "~", [.command, .option]),
+        ("log out on AZERTY", 0, "q", "Q", [.command, .shift]), ("log out at once on AZERTY", 0, "q", "Q", [.command, .option, .shift]),
+        ("lock screen on AZERTY", 0, "q", "Q", [.command, .control]), ("lock screen with Caps Lock", 0, "Q", "Q", [.command, .control]),
+        ("log out by the key where Q usually is", 12, "a", "A", [.command, .shift]), ("the Dock on Dvorak", 4, "d", "D", [.command, .option]),
+    ]
+    for (name, code, character, shifted, mods) in blocked { check("guest keys: \(name) is a system shortcut", isShortcut(code, mods, character, shifted)) }
+    let allowed: [(String, UInt16, String?, String?, Modifiers)] = [
+        ("a question mark", 44, "/", "?", [.shift]), ("a slash", 44, "/", "?", []), ("⌘/", 44, "/", "?", cmd), ("a backtick", 50, "`", "~", []), ("a tilde", 50, "`", "~", [.shift]),
+        ("a letter q", 12, "q", "Q", []), ("a capital Q", 12, "q", "Q", [.shift]), ("select all on AZERTY", 12, "a", "A", cmd), ("quit the app on AZERTY", 0, "q", "Q", cmd),
+        ("⌘⇧A", 0, "a", "A", [.command, .shift]), ("⌘⇧[", 33, "[", "{", [.command, .shift]), ("⌘⇧Z", 6, "z", "Z", [.command, .shift]), ("⌘D", 2, "d", "D", cmd),
+        ("⌘⌥F", 3, "f", "F", [.command, .option]), ("⌘,", 43, ",", "<", cmd), ("⌘\\", 42, "\\", "|", cmd), ("Command alone", 55, nil, nil, cmd), ("Shift alone", 56, nil, nil, [.shift]),
+    ]
+    for (name, code, character, shifted, mods) in allowed { check("guest keys: \(name) is typed", !isShortcut(code, mods, character, shifted)) }
+    check("guest keys: modifier keys have no character", Modifiers.flagKeyCodes.allSatisfy { GuestKeys.character(for: $0) == nil && GuestKeys.character(for: $0, with: .shift) == nil })
 }
 
 private func guestPointerTests() {

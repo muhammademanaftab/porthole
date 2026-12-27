@@ -86,13 +86,14 @@ final class InputInjector {
     private func guestMayType(_ m: Message, from who: String, id: UInt32, live: LiveWindow, windows: GuestWindows) -> Bool {
         if m.t == .key, let code = m.code {
             if m.down == false { return held.isHeld(.key(code), by: who) }
-            if Modifiers.flagKeyCodes.contains(code) { return hasKeyboard(id, owner: live.pid, family: windows.family()) }
             let mods = Modifiers(rawValue: m.mods ?? 0).union(held.modifiers())
-            if GuestKeys.isSystemShortcut(code: code, mods: mods) {
+            let character = GuestKeys.character(for: code)
+            if GuestKeys.isSystemShortcut(code: code, character: character, shifted: GuestKeys.character(for: code, with: .shift), mods: mods) {
                 guestRefused(who, "a system shortcut (key \(code))")
                 return false
             }
-            if GuestKeys.isPaste(code: code, character: GuestKeys.character(for: code), mods: mods), !guestMayPaste(who) {
+            if Modifiers.flagKeyCodes.contains(code) { return hasKeyboard(id, owner: live.pid, family: windows.family()) }
+            if GuestKeys.isPaste(code: code, character: character, mods: mods), !guestMayPaste(who) {
                 guestRefused(who, "a paste; the clipboard doesn't hold its text")
                 return false
             }
