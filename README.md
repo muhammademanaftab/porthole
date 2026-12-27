@@ -165,10 +165,10 @@ A link opens in any browser on your network or tailnet, without the password. It
 
 Guests watch by default. There are two ways to let one type and click:
 
-- **Allow one guest.** A guest can ask for control, and a notice on the shared Mac asks you. Your answer lasts until the guest leaves. A view-only link always asks.
+- **Allow one guest.** A guest can ask for control, and a notice on the shared Mac asks you. Your answer lasts until the guest leaves or reloads the page. A view-only link always asks.
 - **Allow Remote Control** (in the menu, off by default). While it is on, guests of links made with **Guests may type and click** get control at once. Guests of view-only links still have to ask. Turning it off takes control away from every guest, also from one you allowed yourself.
 
-A guest of a one-window link sees that window with its sheets, dialogs and menus, and not the app's other windows. With control they can type and click there, but system shortcuts are blocked. Porthole refuses them if they ask to unlock the Mac, restart Porthole, open the whole screen or pair.
+A guest of a one-window link sees that window with its sheets, dialogs and menus, and not the app's other windows. With control they can type and click there, but system shortcuts are blocked, and typing does nothing while a menu that isn't the window's is open. Porthole refuses them if they ask to unlock the Mac, restart Porthole, open the whole screen or pair.
 
 A guest can't use every window of the app: panels with a title bar but no close button, Settings or Find windows that are ordinary windows, and palettes or dialogs that were already open before you shared the window and aren't attached to it stay out of reach. A dialog that isn't attached to the window, such as the Open panel of some apps, takes the guest's clicks and keys but doesn't show in the browser.
 
