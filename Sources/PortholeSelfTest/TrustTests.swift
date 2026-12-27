@@ -521,6 +521,13 @@ private func viewerSideTests() {
     expect("access: a paired address uses the pairing", access("MINI.local:7878", secret: "s"), .device(id: "dev", secret: "s"))
     expect("access: and never the saved password when the secret can't be read", access("mini.local", secret: nil), nil)
     expect("access: an address without a pairing uses the saved password", access("10.0.1.9", secret: "s"), .password("saved"))
+    let spelled = ViewerTrust(hosts: [PairedHost(id: hostID, name: "Mini", addresses: ["mini.local", "[fe80::1]", "192.168.1.5:9000"])])
+    for same in ["mini.local.", "MINI.local.:7878", "fe80:0:0:0:0:0:0:1", "[FE80::1]:7878", "[::ffff:192.168.1.5]:9000"] {
+        expect("access: \(same) is a paired address in another spelling", spelled.host(forAddress: same)?.id, hostID)
+    }
+    for other in ["mini.local:9000", "[fe80::2]", "192.168.1.5", "mini"] {
+        expect("access: \(other) is not a paired address", spelled.host(forAddress: other)?.id, nil)
+    }
     check("access: only a paired address says that its pairing can't be read",
           first.unreadablePairing(at: "mini.local")?.contains("“Mini”") == true && first.unreadablePairing(at: "10.0.1.9") == nil)
 

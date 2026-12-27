@@ -373,8 +373,8 @@ public struct ViewerTrust: Codable, Equatable, Sendable {
     public var encoded: Data { (try? JSONEncoder().encode(self)) ?? Data() }
 
     public func host(forAddress address: String) -> PairedHost? {
-        guard let key = savedPasswordKey(address) else { return nil }
-        return hosts.first { $0.addresses.contains { savedPasswordKey($0) == key } }
+        guard let key = sameAddressKey(address) else { return nil }
+        return hosts.first { $0.addresses.contains { sameAddressKey($0) == key } }
     }
 
     public func credential(for address: String, device: @autoclosure () -> String, secret: (String) -> String?,

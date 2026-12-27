@@ -59,6 +59,11 @@ public func canonicalLiteral(_ host: String) -> String? {
     return inet_ntop(AF_INET6, b, &text, socklen_t(text.count)).map { String(cString: $0) }
 }
 
+func sameAddressKey(_ address: String) -> String? {
+    guard let (host, port) = splitHostAddress(address) else { return nil }
+    return "\(canonicalLiteral(host) ?? bareHost(host)) \(port)"
+}
+
 public func addressScope(_ host: String) -> AddressScope {
     let h = bareHost(host)
     if let ip = parseDottedQuad(h) { return ipv4Scope(ip) }
