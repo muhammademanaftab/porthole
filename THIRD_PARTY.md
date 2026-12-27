@@ -1,6 +1,6 @@
 # Third-party software and media
 
-The full licence texts are inside the app, in `Porthole.app/Contents/Resources/licences`. `scripts/bundle.sh` puts them there: from `licences/` in this repository, from the Swift packages it builds with, and for livekit-server from the source of every Go module that `scripts/build-livekit.sh` links into it. Two sets of texts are still missing, because the published builds do not include them: those of the Rust libraries inside the LiveKit FFI, and those of the small JavaScript libraries inside livekit-client.
+The licence texts are inside the app, in `Porthole.app/Contents/Resources/licences`, except two sets that are still missing because the published builds do not include them: those of the Rust libraries inside the LiveKit FFI, and those of the small JavaScript libraries inside livekit-client. `scripts/bundle.sh` puts the texts there: from `licences/` in this repository, from the Swift packages it builds with, and for livekit-server from the source of every Go module that `scripts/build-livekit.sh` links into it.
 
 - **LiveKit Swift SDK** (`client-sdk-swift`, pinned in `Package.resolved`), Apache License 2.0, https://github.com/livekit/client-sdk-swift. It includes nanopb, zlib License, https://github.com/nanopb/nanopb
 - **livekit-client** 2.23.0 (`web/livekit-client.umd.min.js`, unmodified build from npm), Apache License 2.0, https://github.com/livekit/client-sdk-js

@@ -211,8 +211,9 @@ function imageHandler(store, type, after) {
 }
 
 function guestCid() {
-  let cid = sessionStorage.getItem('cid');
-  if (!cid) { cid = PC.clientId(window.crypto); sessionStorage.setItem('cid', cid); }
+  const cid = sessionStorage.getItem('cid') || PC.clientId(window.crypto);
+  sessionStorage.removeItem('cid');
+  window.addEventListener('pagehide', () => sessionStorage.setItem('cid', cid));
   return cid;
 }
 
@@ -289,7 +290,8 @@ function hostArrived(p) {
   hostP = p;
   listError = null;
   setLink(null);
-  if (winId) { openWindow(winId); send({ t: 'list' }); } else requestList();
+  if (winId) openWindow(winId);
+  requestList();
   return true;
 }
 
@@ -302,9 +304,13 @@ function hostLeft(p) {
   if (winId) overlay('reconnecting');
 }
 
-function requestList() {
+async function requestList() {
   listed = false;
-  PC.retry(() => send({ t: 'list' }), () => listed, PC.RETRY.list.every, PC.RETRY.list.times);
+  await PC.retry(() => send({ t: 'list' }), () => listed, PC.RETRY.list.every, PC.RETRY.list.times);
+  if (listed || loaded || listError || winId) return;
+  loaded = windows.length > 0;
+  listError = 'The host did not answer. It may be busy or asleep. Refresh to try again.';
+  render();
 }
 
 function onData(payload, participant, kind, topic) {
@@ -454,9 +460,9 @@ function paintCard(id) {
   if (a && w) fillCard(a, w);
 }
 
-function refresh() {
-  loaded = false; listError = null; render();
-  requestList();
+async function refresh() {
+  if (live() && hostP) { loaded = false; listError = null; render(); await requestList(); return; }
+  if (!live() && await PC.hostReachable(fetch)) location.reload();
 }
 $('refresh').addEventListener('click', refresh);
 $('q').addEventListener('input', e => { query = e.target.value; render(); });
@@ -629,22 +635,26 @@ function norm(e, clamp) {
   return PC.norm(e.clientX, e.clientY, g.rect, g.vw, g.vh, clamp);
 }
 
+const order = PC.createSequence();
+const sendInput = (msg, reliable) => order.now(() => send(msg, reliable));
 const video = $('video');
 const pointer = PC.createPointer(winId, isMac);
 video.addEventListener('contextmenu', e => e.preventDefault());
 function sendMouse(out, e) {
-  for (const o of out) send(o.msg, o.reliable);
+  for (const o of out) sendInput(o.msg, o.reliable);
   if (out.some(o => o.msg.kind === 'down')) video.setPointerCapture(e.pointerId);
   if (out.length) e.preventDefault();
 }
 video.addEventListener('pointerdown', e => {
   unlockSound();
   if (!allowed()) { viewOnly(); return; }
+  if (e.button > 2) e.preventDefault();
   const out = pointer.down(e, geom(), performance.now()); if (!out.length) return;
   video.focus();
   sendMouse(out, e);
 });
 video.addEventListener('pointerup', e => {
+  if (e.button > 2 && allowed()) e.preventDefault();
   if (showing() && allowed()) sendMouse(pointer.up(e, geom()), e);
   if (e.pointerType === 'touch') toggleBar();
 });
@@ -658,15 +668,15 @@ video.addEventListener('wheel', e => {
   if (!allowed()) return;
   const p = norm(e); if (!p) return;
   const { dx, dy } = PC.scrollDelta(e);
-  send({ t: 'scroll', win: winId, x: p.x, y: p.y, dx, dy });
+  sendInput({ t: 'scroll', win: winId, x: p.x, y: p.y, dx, dy });
   e.preventDefault();
 }, { passive: false });
 
 const heldKeys = new Set();
 function releaseHeld() {
   if (!hostP || !opened || !live()) return;
-  for (const o of pointer.release()) send(o.msg, o.reliable);
-  for (const m of PC.releaseKeys(winId, heldKeys)) send(m);
+  for (const o of pointer.release()) sendInput(o.msg, o.reliable);
+  for (const m of PC.releaseKeys(winId, heldKeys)) sendInput(m);
 }
 function onKey(e, down) {
   if (!showing()) return;
@@ -675,7 +685,7 @@ function onKey(e, down) {
   if (down && !guest && PC.isCopyShortcut(e, isMac)) clip.copying();
   const r = PC.keyMessages(e, down, isMac, winId, heldKeys);
   if (r.prevent) e.preventDefault();
-  for (const m of r.send) send(m);
+  for (const m of r.send) sendInput(m);
 }
 window.addEventListener('keydown', e => onKey(e, true));
 window.addEventListener('keyup', e => onKey(e, false));
@@ -705,19 +715,22 @@ $('clip').addEventListener('click', e => {
 function pageLeft() { releaseHeld(); clip.left(); }
 window.addEventListener('blur', pageLeft);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pageLeft(); });
-window.addEventListener('paste', async e => {
+window.addEventListener('paste', e => {
   if (!showing() || !allowed()) return;
   e.preventDefault();
   const text = e.clipboardData.getData('text');
-  const out = clip.paste(text, !!guest);
-  if (out.text) {
-    await room.localParticipant.sendText(text, { topic: PC.CLIP_TOPIC, destinationIdentities: ['host'] });
-    clip.sent(text);
-    await new Promise(r => setTimeout(r, 150));
-  }
-  showClip();
-  if (out.keys) for (const m of PC.pasteKeys(winId)) send(m);
-  if (out.unsure) toast('Pasted what the Mac copied. To paste from this computer, click "Copy here", then copy your text again.', true);
+  order.wait(async () => {
+    const out = clip.paste(text, !!guest);
+    if (text && !out.text && !out.keys) toast('That text is too long to paste. The limit is 1 MB.', true);
+    if (out.unsure) toast('Pasted what the Mac copied. To paste from this computer, click "Copy here", then copy your text again.', true);
+    if (out.text) {
+      await room.localParticipant.sendText(text, { topic: PC.CLIP_TOPIC, destinationIdentities: ['host'] });
+      clip.sent(text);
+      await new Promise(r => setTimeout(r, 150));
+    }
+    showClip();
+    if (out.keys) for (const m of PC.pasteKeys(winId)) send(m);
+  });
 });
 
 if (PC.isScreenId(winId)) $('fit').hidden = true;
@@ -742,6 +755,7 @@ function connectFailed(err) {
 if (share) $('back').href = $('oback').href = PC.guestPickerLink(share);
 const inAddress = share ? null : PC.passwordInAddress(location.search, location.hash);
 if (inAddress) { sessionStorage.setItem('pw', inAddress.pw); history.replaceState(null, '', inAddress.clean); }
+window.addEventListener('hashchange', () => { if (!share && PC.passwordInAddress('', location.hash)) location.reload(); });
 const pw = share ? null : sessionStorage.getItem('pw');
 if (share || pw) connect(pw).catch(connectFailed); else showPassword();
 </script>

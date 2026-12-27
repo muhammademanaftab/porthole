@@ -12,7 +12,7 @@ Porthole brings single windows from one Mac to another. Each one opens as a real
   <b><a href="docs/video/porthole-demo.mp4">▶ Watch the one-minute demo</a></b>
 </p>
 
-> **Early release (0.1.1).** 0.1.1 is mostly security fixes, so update every Mac that runs Porthole. It is checked by automated tests. The newest screens in the app have had little use by hand, and downloads are not notarized by Apple yet, so the first open takes one extra step (below). Expect rough edges, and please report what you find.
+> **Early release (0.1.1).** 0.1.1 is mostly security and bug fixes, so update every Mac that runs Porthole. It is checked by automated tests. The newest screens in the app have had little use by hand, and downloads are not notarized by Apple yet, so the first open takes one extra step (below). Expect rough edges, and please report what you find.
 
 ## What you can do
 
@@ -25,7 +25,7 @@ Porthole brings single windows from one Mac to another. Each one opens as a real
 
 - **One window at a time, or the whole screen.** Open as many windows as you like, each in its own portal, or open the whole screen.
 - **Feels local.** Keyboard shortcuts, dictation, input methods, clipboard both ways, and sound from the shared app.
-- **Works without a screen.** A headless Mac gets a virtual display sized to your screen while you are connected.
+- **Works without a screen.** A headless Mac gets a virtual display sized to your screen when you open one of its windows.
 - **Pair once.** A 6-digit code shown on the Mac you share pairs another Mac until you unpair it.
 - **Unlock from afar.** If the shared Mac is locked, type its login password in the viewer.
 - **Share a link.** Give someone a browser link to one window that expires by itself. Guests only watch unless you let them type and click.
@@ -97,7 +97,7 @@ The app is signed with a certificate named "Porthole Dev" if your keychain has o
 
 ### First start
 
-Porthole lives in the menu bar. It has a Dock icon only while one of its windows is open.
+Porthole lives in the menu bar. A Mac that is not shared also shows its Dock icon. A shared Mac shows it only while one of Porthole's windows is open.
 
 On the Mac you share, turn on **Settings › Sharing › Share this Mac**. It is off until you do. macOS then asks for these permissions:
 
@@ -118,20 +118,19 @@ While a Mac is shared, a small background agent called the watchdog opens Portho
 3. Open it. Settings and pairings are kept.
 4. Update your other Macs too. Some fixes are in the Mac you share, others in the Mac you view from.
 
-Downloads are not signed with an Apple developer certificate, so macOS treats each version as a new app and asks for the permissions again. If Porthole is already in the Screen Recording or Accessibility list but does not work, remove it there with the minus button and add it again. macOS may also ask once whether Porthole can use its own Keychain items.
+Downloads are not signed with an Apple developer certificate, so macOS treats each version as a new app and asks for the permissions again. If Porthole is already in the Screen Recording or Accessibility list but does not work, remove it there with the minus button and add it again. macOS may also ask whether Porthole can use its own Keychain items.
 
 Links to one window that were made with 0.1.0 stop working. Make new ones.
 
 ### Uninstall
 
 1. Turn off **Settings › Sharing › Share this Mac**. This also removes the watchdog agent. Porthole opens again without sharing; choose **Quit Porthole**.
-2. Delete `/Applications/Porthole.app`, and the `porthole` link if you made one (`sudo rm /usr/local/bin/porthole`, or `scripts/install-cli.sh --uninstall`).
+2. Clear its Screen Recording and Accessibility permissions with `tccutil reset All io.github.muhammademanaftab.porthole`, which works only while the app is still there. Then delete `/Applications/Porthole.app`, and the `porthole` link if you made one (`sudo rm /usr/local/bin/porthole`, or `scripts/install-cli.sh --uninstall`).
 3. Delete its files and settings:
 
    ```sh
    rm -r ~/Library/Application\ Support/Porthole ~/Library/Logs/Porthole
    defaults delete io.github.muhammademanaftab.porthole
-   tccutil reset All io.github.muhammademanaftab.porthole
    ```
 
    The first folder also holds `Tiles`, the small apps that give shared windows their own Dock icons. If you kept one of them in the Dock, remove it there.
@@ -169,11 +168,11 @@ Guests watch by default. There are two ways to let one type and click:
 - **Allow one guest.** A guest can ask for control, and a notice on the shared Mac asks you. Your answer lasts until the guest leaves. A view-only link always asks.
 - **Allow Remote Control** (in the menu, off by default). While it is on, guests of links made with **Guests may type and click** get control at once. Guests of view-only links still have to ask. Turning it off takes control away from every guest, also from one you allowed yourself.
 
-A guest of a one-window link sees that window with its sheets, dialogs and menus, and not the app's other windows. With control they can type and click there, but system shortcuts are blocked. They cannot unlock or restart the Mac, open the whole screen or pair.
+A guest of a one-window link sees that window with its sheets, dialogs and menus, and not the app's other windows. With control they can type and click there, but system shortcuts are blocked. Porthole refuses them if they ask to unlock the Mac, restart Porthole, open the whole screen or pair.
 
 A guest can't use every window of the app: panels with a title bar but no close button, Settings or Find windows that are ordinary windows, and palettes or dialogs that were already open before you shared the window and aren't attached to it stay out of reach. A dialog that isn't attached to the window, such as the Open panel of some apps, takes the guest's clicks and keys but doesn't show in the browser.
 
-A guest with control can do whatever that window can do. In a terminal, that means running commands as you. Porthole never sends a guest what you copy and blocks the usual paste keys unless the text came from the guest, but a **Paste** command in the window's own menus still pastes the Mac's clipboard. Give control only to people you trust with that window.
+A guest with control can do whatever that window can do. In a terminal, that means running commands as you. Porthole never sends a guest what you copy and blocks the usual paste keys unless the text came from the guest, but a guest can still paste the Mac's clipboard, and so read what you last copied, by choosing **Paste** in the right-click menu or another menu of the window. Give control only to people you trust with that window.
 
 ## Commands
 
@@ -184,7 +183,7 @@ porthole ls <mac>        # a Mac's windows
 porthole open <mac> <window>
 porthole share [window]  # make a browser link
 porthole log -f          # follow the logs
-porthole env             # every setting
+porthole env             # the PORTHOLE_* variables it reads
 ```
 
 `porthole help` lists the rest.
@@ -230,4 +229,4 @@ Bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBU
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Third-party software and media are listed in [THIRD_PARTY.md](THIRD_PARTY.md), and the licence texts are inside the app in `Contents/Resources/licences`.
+MIT, see [LICENSE](LICENSE). Third-party software and media are listed in [THIRD_PARTY.md](THIRD_PARTY.md), and the licence texts are inside the app in `Contents/Resources/licences`, except some that THIRD_PARTY.md names as missing.

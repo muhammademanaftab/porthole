@@ -164,3 +164,40 @@ test('isCopyShortcut knows copy and cut with the shortcut key of this computer',
   assert.equal(isCopyShortcut(e('KeyV', { metaKey: true }), true), false);
   assert.equal(isCopyShortcut(e('KeyC'), true), false);
 });
+
+test('typing and clicks after a paste wait until the paste has gone, in order', async () => {
+  const sent = [];
+  const order = core.createSequence();
+  order.now(() => sent.push('before'));
+  assert.deepEqual(sent, ['before'], 'nothing waits while no paste is on its way');
+  let arrived;
+  order.wait(async () => { await new Promise(r => { arrived = r; }); sent.push('paste'); });
+  order.now(() => sent.push('x'));
+  order.wait(async () => { sent.push('second paste'); });
+  order.now(() => sent.push('Enter'));
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, ['before']);
+  arrived();
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, ['before', 'paste', 'x', 'second paste', 'Enter']);
+  order.now(() => sent.push('after'));
+  assert.equal(sent.at(-1), 'after');
+});
+
+test('a paste that fails does not hold back what was typed after it', async () => {
+  const sent = [];
+  const order = core.createSequence();
+  order.wait(async () => { throw new Error('connection lost'); });
+  order.now(() => sent.push('x'));
+  await new Promise(setImmediate);
+  assert.deepEqual(sent, ['x']);
+});
+
+test('the page puts every key, click and scroll behind a paste that is on its way', () => {
+  const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.html'), 'utf8');
+  const input = html.slice(html.indexOf('const pointer = PC.createPointer('), html.indexOf('const clip = PC.createClipboard()'));
+  assert.equal((input.match(/\bsend\(/g) || []).length, 0);
+  assert.ok((input.match(/\bsendInput\(/g) || []).length >= 5);
+  assert.ok(html.includes('order.now(() => send(msg, reliable))'));
+  assert.ok(html.slice(html.indexOf("window.addEventListener('paste'")).includes('order.wait(async () => {'));
+});

@@ -468,7 +468,7 @@ test('index.html loads porthole-core.js first, uses exactly the shared helpers a
   assert.ok(tag > 0);
   assert.ok(tag < html.indexOf('<script>'));
   const used = [...new Set([...html.matchAll(/\bPC\.(\w+)/g)].map(m => m[1]))].sort();
-  assert.deepEqual(used, ['CLIP_TOPIC', 'ICON_TOPIC', 'RETRY', 'THUMB_TOPIC', 'UNLOCK_ANSWER_MS', 'UNLOCK_HINT', 'UNLOCK_MAX', 'UNLOCK_NO_ANSWER', 'UNLOCK_WORKING', 'askButton', 'clientId', 'clipFits', 'createClipboard', 'createHostWatch', 'createPointer', 'ensureRandomUUID', 'filterWindows', 'guestNotice', 'guestPickerLink', 'guestWindowLink', 'hostReachable', 'iconRequests', 'isAudioTrack', 'isCopyShortcut', 'isScreen', 'isScreenId', 'keyMessages', 'linkRefusal', 'mayInput', 'mayUnlock', 'mods', 'nextReconnectAttempt', 'norm', 'passwordInAddress', 'pasteKeys', 'pickerLink', 'pickerNotice', 'portalTitle', 'reconnectDelay', 'releaseKeys', 'retry', 'scrollDelta', 'selectedRoute', 'sizeLabel', 'soundLabel', 'staleIds', 'statusLine', 'streamWindow', 'tokenPath', 'unlockMessage', 'unlockOutcome', 'windowLink']);
+  assert.deepEqual(used, ['CLIP_TOPIC', 'ICON_TOPIC', 'RETRY', 'THUMB_TOPIC', 'UNLOCK_ANSWER_MS', 'UNLOCK_HINT', 'UNLOCK_MAX', 'UNLOCK_NO_ANSWER', 'UNLOCK_WORKING', 'askButton', 'clientId', 'clipFits', 'createClipboard', 'createHostWatch', 'createPointer', 'createSequence', 'ensureRandomUUID', 'filterWindows', 'guestNotice', 'guestPickerLink', 'guestWindowLink', 'hostReachable', 'iconRequests', 'isAudioTrack', 'isCopyShortcut', 'isScreen', 'isScreenId', 'keyMessages', 'linkRefusal', 'mayInput', 'mayUnlock', 'mods', 'nextReconnectAttempt', 'norm', 'passwordInAddress', 'pasteKeys', 'pickerLink', 'pickerNotice', 'portalTitle', 'reconnectDelay', 'releaseKeys', 'retry', 'scrollDelta', 'selectedRoute', 'sizeLabel', 'soundLabel', 'staleIds', 'statusLine', 'streamWindow', 'tokenPath', 'unlockMessage', 'unlockOutcome', 'windowLink']);
   for (const name of used) assert.notEqual(core[name], undefined, name);
   for (const copy of ['function mods', 'KEYS =', 'deltaMode', 'Math.min(r.width', 'function retry', '&win=${', 'Math.round(w.w)', 'normalize(', '.every(t']) {
     assert.equal(html.includes(copy), false, copy);
@@ -591,8 +591,10 @@ test('index.html probes the host before reloading and keeps retrying when connec
   assert.match(html, /PC\.nextReconnectAttempt\(sessionStorage\.getItem\('reconnects'\), upForMs\)/);
   assert.match(html, /if \(sessionStorage\.getItem\('reconnects'\)\) scheduleReconnect\(0, 0\);\s+else if \(share\)[^\n]*\n\s+else showPassword/);
   const reloads = html.split('\n').filter(l => l.includes('location.reload()'));
-  assert.equal(reloads.length, 2);
+  assert.equal(reloads.length, 4);
+  assert.equal(reloads.filter(l => l.includes('await PC.hostReachable(fetch)')).length, 2);
   assert.ok(reloads.some(l => l.includes("$('oretry').addEventListener('click'")));
+  assert.ok(reloads.some(l => l.includes("window.addEventListener('hashchange'")));
   assert.ok(html.indexOf('connectedAt = Date.now()') > html.indexOf('await room.connect(url, token'));
 });
 
@@ -639,7 +641,7 @@ test('index.html takes keys and paste only while it shows the window, and releas
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert.ok(html.includes('const showing = () => opened && !phase;'));
   assert.ok(html.includes('function onKey(e, down) {\n  if (!showing()) return;'));
-  assert.ok(html.includes("window.addEventListener('paste', async e => {\n  if (!showing() || !allowed()) return;"));
+  assert.ok(html.includes("window.addEventListener('paste', e => {\n  if (!showing() || !allowed()) return;"));
   assert.ok(html.includes('  if (!kind) return;\n  releaseHeld();'));
 });
 
