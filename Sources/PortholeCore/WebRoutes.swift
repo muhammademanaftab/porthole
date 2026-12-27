@@ -56,7 +56,7 @@ public struct WebRoutes {
     static let mutatingPaths: Set<String> = ["/pair", "/pair/start", "/pair/finish", "/pair/request", "/local/paircode", "/local/unpair", "/local/share", "/local/unshare"]
 
     public init(password: String, livekitPort: Int, tokens: AccessToken, webRoot: URL?,
-                suffix: @escaping () -> String = { String(DeviceIdentity.makeID().prefix(6)) }, pairing: PairingDesk? = nil, hostName: String = "Mac",
+                suffix: @escaping () -> String = { DeviceIdentity.makeID() }, pairing: PairingDesk? = nil, hostName: String = "Mac",
                 trust: TrustStore? = nil, hostID: String? = nil) {
         self.password = password; self.livekitPort = livekitPort; self.tokens = tokens
         self.webRoot = webRoot; self.suffix = suffix
@@ -101,7 +101,7 @@ public struct WebRoutes {
             }
             return HTTPResponse("200 OK", "text/html; charset=utf-8", html)
         case "/token":
-            if let share = query["share"] { return guestToken(share, client: query["cid"], hostHeader: hostHeader) }
+            if let share = query["share"] { return guestToken(share, hostHeader: hostHeader) }
             let triesPassword = !(query["pw"] ?? "").isEmpty
             if triesPassword, let paused = passwordThrottle?.secondsPaused(source) {
                 let minutes = max(1, (paused + 59) / 60)
@@ -166,13 +166,13 @@ public struct WebRoutes {
         ["url": "ws://\(host):\(livekitPort)", "token": tokens.make(identity: identity, room: "porthole", canPublish: false, ttl: Self.viewerTokenTTL)]
     }
 
-    private func guestToken(_ token: String, client: String?, hostHeader: String) -> HTTPResponse {
+    private func guestToken(_ token: String, hostHeader: String) -> HTTPResponse {
         guard let shares, let link = shares.verify(token) else {
             return Self.json("403 Forbidden", ["error": "This link has expired or was turned off. Ask for a new one.", "expired": true])
         }
         let ttl = min(Self.viewerTokenTTL, link.expires.timeIntervalSince(now()))
         guard ttl >= 1 else { return Self.json("403 Forbidden", ["error": "This link has expired. Ask for a new one.", "expired": true]) }
-        let identity = GuestIdentity.make(link: link.id, client: client)
+        let identity = GuestIdentity.make(link: link.id, suffix: suffix())
         let token = tokens.make(identity: identity, room: "porthole", canPublish: false, ttl: ttl)
         var guest: [String: Any] = ["link": link.id, "label": link.label, "control": RemoteControlSwitch.controlsAtOnce(link, switchOn: guestControl?() ?? false),
                                     "expires": ISO8601DateFormatter().string(from: link.expires), "host": hostName]

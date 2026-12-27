@@ -159,7 +159,7 @@ private func tokenAuthTests() {
     expect("paired identity: the host has no device", deviceID(fromIdentity: "host"), nil)
     expect("paired identity: a name cannot smuggle a device in",
            deviceID(fromIdentity: WebRoutes.viewerIdentity(name: "x.\(viewerA)", suffix: "aa")), nil)
-    let ids = [GuestIdentity.make(link: "0a1b2c3d", client: nil), "view-a-aa", "view-b-aa.\(viewerA)", "view-c-bb.\(viewerA)", "view-d-aa.\(viewerB)"]
+    let ids = [GuestIdentity.make(link: "0a1b2c3d", suffix: "a1b2c3"), "view-a-aa", "view-b-aa.\(viewerA)", "view-c-bb.\(viewerA)", "view-d-aa.\(viewerB)"]
     expect("revoked: only identities of devices no longer paired", revokedIdentities(ids, isPaired: { $0 == viewerB }),
            ["view-b-aa.\(viewerA)", "view-c-bb.\(viewerA)"])
     hostileNameTests()
@@ -196,7 +196,7 @@ private func hostileNameTests() {
     let forged = ["", "host", "host-admin", "view-", "view-x", "view--a1b2c3", "view-x-", "view-x-zz", "view-x-a1b2c3.", "view-x-a1b2c3.\(viewerA).", "view-x-a1b2c3.\(viewerA.uppercased())",
                   "view-x-a1b2c3.\(viewerA)0", "view-x.\(viewerA)-a1b2c3", "view-x.\(viewerA)-a1b2c3.\(viewerA)", "view-\u{345}x-a1b2c3.\(viewerA)", "view-\u{345}x-a1b2c3",
                   "view-x\u{D4E}-a1b2c3.\(viewerA)", "view-x-a1b2c3.\(viewerA)\u{345}", "view-x-a1b2c3\u{345}", "view-x-a1b2c3.\u{345}\(viewerA)", "View-x-a1b2c3", " view-x-a1b2c3",
-                  "guest-", "guest-0a1b2c3d", "guest-0a1b2c3d-", "guest-0a1b2c3d-a-b", "guest-abc-aaaaaa", "guest-0a1b2c3d-AAAAAA", "guest-0a1b2c3d-aaaaaa\u{345}", "guest-\u{345}0a1b2c3d-aaaaaa"]
+                  "guest-", "guest-0a1b2c3d", "guest-0a1b2c3d-", "guest-0a1b2c3d-a-b", "guest-0a1b2c3d-viewer", "guest-abc-aaaaaa", "guest-0a1b2c3d-AAAAAA", "guest-0a1b2c3d-aaaaaa\u{345}", "guest-\u{345}0a1b2c3d-aaaaaa"]
     for (i, identity) in forged.enumerated() {
         check("malformed identity \(i): refused and given nothing", !acceptsIdentity(identity, isPaired: { _ in true }) && deviceID(fromIdentity: identity) == nil
               && WholeMac.viewer(identity) == .other && !UnlockPolicy.isOwner(identity) && revokedIdentities([identity], isPaired: { _ in true }) == [identity])
@@ -632,7 +632,7 @@ private func budgetTests() {
     check("identity: a Mac that isn't paired is ignored, whether or not it was unpaired in this run", !acceptsIdentity(ident, isPaired: { _ in false }))
     check("identity: another Mac's pairing doesn't help", !acceptsIdentity(ident, isPaired: { $0 == viewerB }))
     check("identity: password viewers and guests carry no device and are unaffected",
-          acceptsIdentity("view-browser-abcd", isPaired: { _ in false }) && acceptsIdentity(GuestIdentity.make(link: "0a1b2c3d", client: nil), isPaired: { _ in false }))
+          acceptsIdentity("view-browser-abcd", isPaired: { _ in false }) && acceptsIdentity(GuestIdentity.make(link: "0a1b2c3d", suffix: "a1b2c3"), isPaired: { _ in false }))
 
     let sdir = tempDir()
     defer { try? FileManager.default.removeItem(at: sdir) }

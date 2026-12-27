@@ -224,8 +224,7 @@ public enum ViewerIdentity: Equatable, Sendable {
         let bytes = Array(identity.utf8)
         if bytes.starts(with: GuestIdentity.prefix.utf8) {
             let parts = bytes.dropFirst(GuestIdentity.prefix.utf8.count).split(separator: UInt8(ascii: "-"), omittingEmptySubsequences: false)
-            guard parts.count == 2, ShareLinks.isValidID(String(decoding: parts[0], as: UTF8.self)), !parts[1].isEmpty,
-                  parts[1].allSatisfy({ (48...57).contains($0) || (97...122).contains($0) }) else { return nil }
+            guard parts.count == 2, ShareLinks.isValidID(String(decoding: parts[0], as: UTF8.self)), Self.isSuffix(parts[1]) else { return nil }
             self = .guest
             return
         }
@@ -234,12 +233,15 @@ public enum ViewerIdentity: Equatable, Sendable {
         guard parts.count <= 2, let dash = parts[0].lastIndex(of: UInt8(ascii: "-")) else { return nil }
         let name = String(decoding: parts[0][..<dash], as: UTF8.self)
         let suffix = parts[0][(dash + 1)...]
-        guard name.utf8.elementsEqual(Self.cleanName(name).utf8), !suffix.isEmpty,
-              suffix.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+        guard name.utf8.elementsEqual(Self.cleanName(name).utf8), Self.isSuffix(suffix) else { return nil }
         guard parts.count == 2 else { self = .password(name: name); return }
         let id = String(decoding: parts[1], as: UTF8.self)
         guard DeviceIdentity.isValidID(id) else { return nil }
         self = .device(id: id, name: name)
+    }
+
+    private static func isSuffix(_ s: ArraySlice<UInt8>) -> Bool {
+        !s.isEmpty && s.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 
     static func cleanName(_ name: String?) -> String {

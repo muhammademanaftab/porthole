@@ -127,12 +127,10 @@ private func shareSessionTests() {
 }
 
 private func guestIdentityTests() {
-    let id = GuestIdentity.make(link: "0a1b2c3d", client: "abc123def456")
-    expect("guest identity: link and client", id, "guest-0a1b2c3d-abc123def456")
+    let id = GuestIdentity.make(link: "0a1b2c3d", suffix: "abc123def456")
+    expect("guest identity: link and the host's random part", id, "guest-0a1b2c3d-abc123def456")
     expect("guest identity: the link id parses back", GuestIdentity.linkID(id), "0a1b2c3d")
     check("guest identity: is a guest", GuestIdentity.isGuest(id))
-    check("guest identity: a bad client id is replaced", GuestIdentity.make(link: "0a1b2c3d", client: "../../x", random: { "zzzzzz" }) == "guest-0a1b2c3d-zzzzzz")
-    check("guest identity: an uppercase client id is replaced", GuestIdentity.make(link: "0a1b2c3d", client: "ABCDEFGH", random: { "q1q1q1" }) == "guest-0a1b2c3d-q1q1q1")
     expect("guest identity: no device id can be read from it", deviceID(fromIdentity: id), nil)
     check("guest identity: viewer identities are never guests", !GuestIdentity.isGuest(WebRoutes.viewerIdentity(name: "guest-0a1b2c3d", suffix: "s"))
           && !GuestIdentity.isGuest(pairedIdentity(name: "guest", suffix: "s", device: "0123456789abcdef")) && !GuestIdentity.isGuest("host"))
@@ -177,7 +175,7 @@ private func guestAccessTests() {
           && !GuestAccess.allows(.input(win: screen, parent: nil), link: picker, controlling: true) && !GuestAccess.allows(.icon(win: screen), link: picker, controlling: true))
     expect("guest access: a guest's list never carries Whole Mac entries", GuestAccess.visible([WindowInfo(id: screen, app: "Whole Mac", title: "Main", bundle: nil, w: 1, h: 1), safari],
                                                                                          link: picker).map(\.id), [77])
-    expect("guest access: whole-mac sees a guest as neither paired nor password", WholeMac.viewer(GuestIdentity.make(link: "0a1b2c3d", client: "abcdef123456")), .other)
+    expect("guest access: whole-mac sees a guest as neither paired nor password", WholeMac.viewer(GuestIdentity.make(link: "0a1b2c3d", suffix: "abcdef123456")), .other)
     check("guest access: so Whole Mac is never offered to a guest", WholeMacMode.allCases.allSatisfy { !WholeMac.offered(mode: $0, viewer: WholeMac.viewer("guest-0a1b2c3d-abcdef123456")) })
     var key = Message(.key); key.win = 77
     expect("guest access: key, text, mouse, scroll and resize are input", [Message.Kind.key, .text, .mouse, .scroll, .resize].map { k -> GuestRequest? in
@@ -272,7 +270,7 @@ private func shareRouteTests() {
     let keys = AccessToken(apiKey: "key", apiSecret: "secret")
     var now = Date()
     let shares = ShareLinkStore(directory: dir, session: "login-1", owner: { bundles[$0] }, clock: { now })
-    var routes = WebRoutes(password: "pw-123", livekitPort: 7880, tokens: keys, webRoot: nil, suffix: { "sfx" },
+    var routes = WebRoutes(password: "pw-123", livekitPort: 7880, tokens: keys, webRoot: nil, suffix: { "abcdef" },
                            pairing: PairingDesk(random: { 1 }), hostName: "Mini", trust: TrustStore(directory: dir), hostID: nil)
     routes.shares = shares
     routes.now = { now }
@@ -313,7 +311,18 @@ private func shareRouteTests() {
     let jwt = gb["token"] as? String ?? ""
     let c = claims(jwt) ?? [:]
     check("guest token: a live share token gets a LiveKit token", guest.status == "200 OK" && !jwt.isEmpty)
-    expect("guest token: the identity is the link's guest", c["sub"] as? String, "guest-\(body["id"] as? String ?? "")-abcdef123456")
+    let linkID = body["id"] as? String ?? ""
+    expect("guest token: the identity is the link's guest", c["sub"] as? String, "guest-\(linkID)-abcdef")
+    var plain = WebRoutes(password: "pw-123", livekitPort: 7880, tokens: keys, webRoot: nil)
+    plain.shares = shares
+    let same = (0..<20).compactMap { _ in
+        claims(json(plain.respond(to: req("/token?share=\(token)&cid=abcdef123456&name=browser")).body)?["token"] as? String ?? "")?["sub"] as? String
+    }
+    check("guest token: two pages that send the same client id are two guests", same.count == 20 && Set(same).count == 20)
+    check("guest token: the host picks 16 random digits, and what the page sends isn't in them", same.allSatisfy {
+        $0.hasPrefix("guest-\(linkID)-") && DeviceIdentity.isValidID(String($0.suffix(16))) && $0.count == "guest-\(linkID)-".count + 16 && !$0.contains("abcdef123456")
+    })
+    check("guest token: the host accepts every identity it makes", same.allSatisfy { GuestIdentity.linkID($0) == linkID && acceptsIdentity($0, isPaired: { _ in false }) })
     let video = c["video"] as? [String: Any] ?? [:]
     check("guest token: a guest can't publish media or administer the room", video["canPublish"] as? Bool == false && video["roomAdmin"] == nil)
     check("guest token: lasts at most 10 minutes", ((c["exp"] as? Int) ?? 0) - ((c["iat"] as? Int) ?? 0) <= 600)

@@ -200,16 +200,7 @@ public enum GuestIdentity {
 
     public static func isGuest(_ identity: String) -> Bool { identity.utf8.starts(with: prefix.utf8) }
 
-    public static func cleanClient(_ s: String?) -> String? {
-        guard let s, (6...24).contains(s.utf8.count),
-              s.utf8.allSatisfy({ (48...57).contains($0) || (97...122).contains($0) }) else { return nil }
-        return s
-    }
-
-    public static func make(link: String, client: String?, random: () -> String = { randomSecret(bytes: 6).lowercased().filter { $0.isLetter || $0.isNumber } }) -> String {
-        let c = cleanClient(client) ?? String(random().prefix(8))
-        return "\(prefix)\(link)-\(c.isEmpty ? "x" : c)"
-    }
+    public static func make(link: String, suffix: String) -> String { "\(prefix)\(link)-\(suffix)" }
 
     public static func linkID(_ identity: String) -> String? {
         guard isGuest(identity) else { return nil }
