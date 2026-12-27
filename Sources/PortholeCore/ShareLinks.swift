@@ -87,6 +87,14 @@ public enum LoginSession {
     }
 }
 
+public enum ShareRevocation: Equatable, Sendable {
+    case revoked([ShareLink])
+    case notFound
+    case failed
+
+    public static let failure = "Nothing was revoked, so the share links still work. Porthole couldn't save the change. Check that this Mac's disk isn't full and try again."
+}
+
 public final class ShareLinkStore: @unchecked Sendable {
     public let url: URL
     private let session: String
@@ -172,19 +180,18 @@ public final class ShareLinkStore: @unchecked Sendable {
         return live.sorted { $0.created > $1.created }
     }
 
-    @discardableResult
-    public func revoke(id: String) -> ShareLink? {
+    public func revoke(id: String) -> ShareRevocation {
         lock.lock(); defer { lock.unlock() }
         let all = read()
-        guard let gone = all.first(where: { $0.id == id }) else { return nil }
-        return store(all.filter { $0.id != id }) ? gone : nil
+        guard let gone = all.first(where: { $0.id == id }) else { return .notFound }
+        return store(all.filter { $0.id != id }) ? .revoked([gone]) : .failed
     }
 
-    @discardableResult
-    public func revokeAll() -> Int {
+    public func revokeAll() -> ShareRevocation {
+        let now = clock()
         lock.lock(); defer { lock.unlock() }
-        let n = read().count
-        return store([]) ? n : 0
+        let live = read().filter { $0.isLive(at: now) }
+        return store([]) ? .revoked(live) : .failed
     }
 }
 

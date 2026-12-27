@@ -69,11 +69,15 @@ private func shareStoreTests() {
     check("share store: a TTL is capped at 30 days", long.map { $0.link.expires.timeIntervalSince($0.link.created) } == 30 * 86400)
     guard let a = store.mint(window: 1, label: "A", control: false), let b = store.mint(window: 2, label: "B", control: false) else { return }
     check("share store: two links have different ids and tokens", a.link.id != b.link.id && a.token != b.token)
-    expect("share store: revoke returns the link", store.revoke(id: a.link.id)?.id, a.link.id)
+    expect("share store: revoke returns the link", store.revoke(id: a.link.id), .revoked([a.link]))
     expect("share store: a revoked token stops working at once", store.verify(a.token), nil)
     check("share store: the other link keeps working", store.verify(b.token) != nil)
-    expect("share store: revoking an unknown id is nil", store.revoke(id: "deadbeef"), nil)
-    check("share store: revoke all empties the list", store.revokeAll() >= 1 && store.links().isEmpty && store.verify(b.token) == nil)
+    expect("share store: revoking an unknown id finds nothing", store.revoke(id: "deadbeef"), .notFound)
+    let live = store.links().map(\.id).sorted()
+    var gone: [String] = []
+    if case .revoked(let links) = store.revokeAll() { gone = links.map(\.id).sorted() }
+    expect("share store: revoke all returns every live link", gone, live)
+    check("share store: and empties the list", store.links().isEmpty && store.verify(b.token) == nil)
     for i in 0..<(ShareLinks.maxLinks + 5) { _ = store.mint(window: UInt32(i), label: "w", control: false) }
     expect("share store: at most 50 live links are kept", store.links().count, ShareLinks.maxLinks)
     check("share store: link ids are 8 hex characters", store.links().allSatisfy { ShareLinks.isValidID($0.id) })
@@ -327,6 +331,21 @@ private func shareRouteTests() {
     switchOn = true
     check("guest token: a control link controls once it is on",
           (json(routes.respond(to: req("/token?share=\(ctlToken)")).body)?["guest"] as? [String: Any])?["control"] as? Bool == true)
+
+    let file = shares.url
+    let saved = try? Data(contentsOf: file)
+    let told = changed
+    for id in ["all", body["id"] as? String ?? ""] {
+        _ = shares.links()
+        try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        let refused = local("/local/unshare?id=\(id)")
+        expect("unshare route: \(id == "all" ? "all links" : "a link") that can't be taken out of the file: an error", refused.status, "500 Internal Server Error")
+        expect("unshare route: it says that the links still work", json(refused.body)?["error"] as? String, ShareRevocation.failure)
+        try? FileManager.default.removeItem(at: file)
+        try? saved?.write(to: file)
+        check("unshare route: and they do, with their guests left alone", shares.verify(token) != nil && unshared.isEmpty && changed == told)
+    }
 
     let listed = json(local("/local/shares").body)?["links"] as? [[String: Any]] ?? []
     expect("shares route: lists the live links", listed.count, 3)

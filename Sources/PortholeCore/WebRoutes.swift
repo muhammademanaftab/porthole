@@ -273,17 +273,16 @@ public struct WebRoutes {
         case "/local/unshare":
             guard let shares else { return HTTPResponse("404 Not Found", "text/plain", "not found") }
             let id = query["id"] ?? ""
-            if id == "all" {
-                let gone = shares.links()
-                shares.revokeAll()
+            switch id == "all" ? shares.revokeAll() : shares.revoke(id: id) {
+            case .revoked(let gone):
                 for l in gone { onUnshare?(l) }
                 onSharesChanged?()
-                return Self.json("200 OK", ["revoked": gone.count])
+                return Self.json("200 OK", id == "all" ? ["revoked": gone.count] : Self.linkJSON(gone[0]))
+            case .notFound:
+                return Self.json("404 Not Found", ["error": "No share link has the ID \"\(id)\"."])
+            case .failed:
+                return Self.json("500 Internal Server Error", ["error": ShareRevocation.failure])
             }
-            guard let gone = shares.revoke(id: id) else { return Self.json("404 Not Found", ["error": "No share link has the ID \"\(id)\"."]) }
-            onUnshare?(gone)
-            onSharesChanged?()
-            return Self.json("200 OK", Self.linkJSON(gone))
         case "/local/paircode":
             let current = pairing.currentOrIssue()
             var body: [String: Any] = ["code": current.code, "seconds": current.secondsLeft]

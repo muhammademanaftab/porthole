@@ -149,16 +149,20 @@ final class HostGuests {
         ShareURLs.make(token: token, window: window, lan: lanAddress(), tailnet: tailscaleAddress(), port: config.httpPort, wifiOnly: wifiOnly)
     }
 
-    func revoke(_ link: ShareLink) {
-        guard let gone = store.revoke(id: link.id) else { return }
-        revoked(gone)
-        changed()
-    }
+    func revoke(_ link: ShareLink) { finish(store.revoke(id: link.id)) }
 
-    func revokeAll() {
-        let all = store.links()
-        store.revokeAll()
-        for l in all { revoked(l) }
+    func revokeAll() { finish(store.revokeAll()) }
+
+    private func finish(_ result: ShareRevocation) {
+        switch result {
+        case .revoked(let gone):
+            for l in gone { revoked(l) }
+        case .notFound:
+            break
+        case .failed:
+            Log.error("share links: revoking failed, the file couldn't be saved", .trust)
+            linksWindow?.showRevokeFailed()
+        }
         changed()
     }
 
@@ -422,6 +426,13 @@ final class SharedLinksWindow: GuardedPanel {
         if !isVisible { center() }
         NSApp.activate()
         makeKeyAndOrderFront(nil)
+    }
+
+    func showRevokeFailed() {
+        let alert = NSAlert()
+        alert.messageText = "The share links couldn't be revoked"
+        alert.informativeText = ShareRevocation.failure
+        alert.beginSheetModal(for: self)
     }
 
     func reload() {
