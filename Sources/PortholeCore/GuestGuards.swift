@@ -157,22 +157,27 @@ public struct GuestAllowance: Equatable, Sendable {
         self.perSecond = perSecond; self.burst = burst; left = burst
     }
 
-    public mutating func take(now: Double) -> Bool {
+    public mutating func take(_ amount: Double = 1, now: Double) -> Bool {
         left = min(burst, left + max(0, now - countedAt) * perSecond)
         countedAt = now
-        guard left >= 1 else { return false }
-        left -= 1
+        guard left >= amount else { return false }
+        left -= amount
         return true
     }
 }
 
 public struct GuestRequestLimit: Equatable, Sendable {
     public static let interval: Double = 0.8
+    public static let longestSide: Double = 8192
+    static let clipboardsAtOnce = 4
 
     private struct Link: Equatable, Sendable {
         var messages = GuestAllowance(perSecond: 600, burst: 1200)
         var icons = GuestAllowance(perSecond: 20, burst: 240)
         var requests: [Message.Kind: GuestAllowance] = [:]
+        var text = GuestAllowance(perSecond: 200, burst: 1000)
+        var clipboards = GuestAllowance(perSecond: 2, burst: 20)
+        var clipboardsOpen: [String: Int] = [:]
         var logLines = GuestAllowance(perSecond: 1, burst: 20)
     }
 
@@ -180,17 +185,35 @@ public struct GuestRequestLimit: Equatable, Sendable {
 
     public init() {}
 
-    public mutating func allows(_ kind: Message.Kind, from who: String, now: Double, release: Bool = false) -> Bool {
+    public mutating func allows(_ kind: Message.Kind, from who: String, now: Double, release: Bool = false, units: Int = 1) -> Bool {
         let id = GuestIdentity.linkID(who) ?? ""
         var link = links[id] ?? Link()
         defer { links[id] = link }
         guard link.messages.take(now: now) || release else { return false }
         switch kind {
         case .icon: return link.icons.take(now: now)
-        case .list, .open, .ask, .thumb: return link.requests[kind, default: GuestAllowance(perSecond: 5, burst: 20)].take(now: now)
+        case .text: return link.text.take(Double(units), now: now)
+        case .list, .open, .ask, .thumb, .resize: return link.requests[kind, default: GuestAllowance(perSecond: 5, burst: 20)].take(now: now)
         default: return true
         }
     }
+
+    public mutating func mayReadClipboard(from who: String, now: Double) -> Bool {
+        let id = GuestIdentity.linkID(who) ?? ""
+        var link = links[id] ?? Link()
+        defer { links[id] = link }
+        guard link.clipboardsOpen[who, default: 0] < Self.clipboardsAtOnce, link.clipboards.take(now: now) else { return false }
+        link.clipboardsOpen[who, default: 0] += 1
+        return true
+    }
+
+    public mutating func clipboardRead(from who: String) {
+        let id = GuestIdentity.linkID(who) ?? ""
+        guard let open = links[id]?.clipboardsOpen[who] else { return }
+        links[id]?.clipboardsOpen[who] = open > 1 ? open - 1 : nil
+    }
+
+    public mutating func left(_ who: String) { links[GuestIdentity.linkID(who) ?? ""]?.clipboardsOpen[who] = nil }
 
     public mutating func mayLog(_ who: String, now: Double) -> Bool {
         links[GuestIdentity.linkID(who) ?? "", default: Link()].logLines.take(now: now)

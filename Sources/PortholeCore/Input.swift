@@ -238,7 +238,7 @@ public enum TextBatch {
     }
 }
 
-public func resizeTarget(w: Double?, h: Double?) -> CGSize? {
+public func resizeTarget(w: Double?, h: Double?, limit: Double = .infinity) -> CGSize? {
     guard let w, let h, w >= 100, h >= 80 else { return nil }
-    return CGSize(width: w, height: h)
+    return CGSize(width: min(w, limit), height: min(h, limit))
 }

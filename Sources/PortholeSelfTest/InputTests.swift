@@ -170,5 +170,10 @@ func resizeTests() {
     expect("resize: width below 100 refused", resizeTarget(w: 99.9, h: 600), nil)
     expect("resize: height below 80 refused", resizeTarget(w: 800, h: 79.9), nil)
     expect("resize: missing height refused", resizeTarget(w: 800, h: nil), nil)
+    let side = GuestRequestLimit.longestSide
+    expect("resize: a guest's size on an 8K screen is used", resizeTarget(w: 7680, h: 4320, limit: side), CGSize(width: 7680, height: 4320))
+    expect("resize: a guest's larger one is cut", resizeTarget(w: 1e308, h: .infinity, limit: side), CGSize(width: side, height: side))
+    expect("resize: a guest's too small one is refused", resizeTarget(w: 99, h: 1e308, limit: side), nil)
+    expect("resize: Macs have no such limit", resizeTarget(w: 20000, h: 10000), CGSize(width: 20000, height: 10000))
     expect("resize: zero and negative refused", resizeTarget(w: -800, h: 0), nil)
 }

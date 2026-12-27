@@ -82,9 +82,11 @@ final class HostRoom: NSObject, RoomDelegate {
         AppAudio.prepare()
         try await room.registerTextStreamHandler(for: clipboardTopic) { [weak self] reader, identity in
             let who = identity.stringValue
-            guard await self?.mayPaste(who) == true else { return }
-            guard let text = try await ClipboardSync.collect(reader, declaredBytes: reader.info.totalLength) else {
-                Log.info("clipboard: dropped an oversized stream from \(who)", .trust)
+            guard await self?.mayReadClipboard(from: who) == true else { return }
+            let text = try? await ClipboardSync.collect(reader, declaredBytes: reader.info.totalLength)
+            await self?.clipboardRead(from: who)
+            guard let text else {
+                Log.info("clipboard: dropped an oversized or broken stream from \(who)", .trust)
                 return
             }
             await self?.clipboardReceived(text, from: who)
@@ -123,6 +125,15 @@ final class HostRoom: NSObject, RoomDelegate {
         }
         return true
     }
+
+    private func mayReadClipboard(from who: String) -> Bool {
+        guard mayPaste(who) else { return false }
+        guard GuestIdentity.isGuest(who), !guestRequests.mayReadClipboard(from: who, now: ProcessInfo.processInfo.systemUptime) else { return true }
+        noteRefused(who, "clipboard text (too much of it)")
+        return false
+    }
+
+    private func clipboardRead(from who: String) { guestRequests.clipboardRead(from: who) }
 
     private func clipboardReceived(_ text: String, from who: String) {
         guard mayPaste(who), clip.incoming(text) else { return }
@@ -213,6 +224,7 @@ final class HostRoom: NSObject, RoomDelegate {
                 self.controlling.remove(who)
                 self.asking[who] = nil
                 self.guestsSeen.remove(who)
+                self.guestRequests.left(who)
                 self.onGuestsChanged?()
             }
             await self.updateTrackPermissions()
@@ -230,7 +242,8 @@ final class HostRoom: NSObject, RoomDelegate {
 
     private func handle(_ m: Message, from who: String) async {
         let isGuest = GuestIdentity.isGuest(who)
-        if isGuest, !guestRequests.allows(m.t, from: who, now: ProcessInfo.processInfo.systemUptime, release: input.isRelease(m, from: who)) { return }
+        if isGuest, !guestRequests.allows(m.t, from: who, now: ProcessInfo.processInfo.systemUptime, release: input.isRelease(m, from: who),
+                                           units: m.s?.utf16.count ?? 0) { return }
         if m.t != .mouse, m.t != .key, !isGuest || guestRequests.mayLog(who, now: ProcessInfo.processInfo.systemUptime) {
             Log.info("\(m.t.rawValue) from \(who)")
         } else {
@@ -309,7 +322,7 @@ final class HostRoom: NSObject, RoomDelegate {
                     guard registry.acceptsInput(id, from: job.who) else { continue }
                     let resize = {
                         if self.tracker.parent(of: id) == nil { self.stage.rememberSize(id) }
-                        return self.input.resize(job.message)
+                        return self.input.resize(job.message, limit: GuestIdentity.isGuest(job.who) ? GuestRequestLimit.longestSide : .infinity)
                     }
                     if let r = GuestIdentity.isGuest(job.who) ? input.unlessSlow(id, resize) : resize(), PortalSizing.hostShouldReply(asked: r.asked, actual: r.actual) {
                         var reply = Message(.sized)

@@ -321,7 +321,7 @@ private func guestRequestLimitTests() {
         var limit = GuestRequestLimit()
         return (0..<(perSecond * seconds)).filter { limit.allows(kind, from: viewer($0 % clients), now: 500 + Double($0) / Double(perSecond), release: release) }.count
     }
-    for kind in [Message.Kind.list, .open, .ask, .thumb] {
+    for kind in [Message.Kind.list, .open, .ask, .thumb, .resize] {
         let one = served(kind, perSecond: 1000, seconds: 10), many = served(kind, perSecond: 1000, seconds: 10, clients: 1000)
         check("guest flood: \(kind.rawValue) is answered about five times a second for a link", (65...72).contains(one))
         expect("guest flood: and no more often with a thousand client names", many, one)
@@ -345,9 +345,42 @@ private func guestRequestLimitTests() {
     for _ in 0..<3000 { _ = busy.allows(.mouse, from: g, now: 700) }
     check("guest flood: guests of another link aren't held up", !busy.allows(.mouse, from: g, now: 700) && busy.allows(.mouse, from: other, now: 700))
     check("guest flood: it ends when the flood does", busy.allows(.mouse, from: g, now: 701))
+    guestSizeTests()
     var lines = 0
     for i in 0..<10_000 where busy.mayLog(viewer(i), now: 800 + Double(i) / 1000) { lines += 1 }
     check("guest flood: refusals fill the log with about a line a second for a link", (28...31).contains(lines))
+}
+
+private func guestSizeTests() {
+    let g = "guest-0a1b2c3d-aaaaaa", same = "guest-0a1b2c3d-bbbbbb", other = "guest-ffffffff-aaaaaa"
+    var typing = GuestRequestLimit()
+    check("guest text: five guests of a link who hold a key down all get through", (0..<9000).allSatisfy {
+        typing.allows(.text, from: "guest-0a1b2c3d-\($0 % 5)", now: 100 + Double($0) / 150, units: 1)
+    })
+    var text = GuestRequestLimit()
+    check("guest text: a message of 1000 units is typed", text.allows(.text, from: g, now: 100, units: 1000))
+    check("guest text: a longer one never is", !text.allows(.text, from: g, now: 200, units: 1001))
+    check("guest text: and costs nothing", text.allows(.text, from: g, now: 200, units: 1000))
+    check("guest text: then the link's guests wait", !text.allows(.text, from: same, now: 200, units: 1) && text.allows(.text, from: other, now: 200, units: 1))
+    check("guest text: 200 units a second come back", !text.allows(.text, from: g, now: 201, units: 201) && text.allows(.text, from: g, now: 201, units: 200))
+    check("guest text: the size of other messages doesn't count", text.allows(.key, from: g, now: 201, units: 5000))
+
+    var clip = GuestRequestLimit()
+    check("guest clipboard limit: 20 pastes in a row are read", (0..<20).allSatisfy { _ in
+        defer { clip.clipboardRead(from: g) }
+        return clip.mayReadClipboard(from: g, now: 300)
+    })
+    check("guest clipboard limit: then the link's guests wait", !clip.mayReadClipboard(from: g, now: 300) && !clip.mayReadClipboard(from: same, now: 300))
+    check("guest clipboard limit: another link doesn't", clip.mayReadClipboard(from: other, now: 300))
+    check("guest clipboard limit: two a second come back", (0..<3).filter { _ in clip.mayReadClipboard(from: g, now: 301) }.count == 2)
+    var open = GuestRequestLimit()
+    check("guest clipboard limit: four texts of a guest may arrive at once", (0..<4).allSatisfy { _ in open.mayReadClipboard(from: g, now: 400) } && !open.mayReadClipboard(from: g, now: 500))
+    check("guest clipboard limit: another guest of the link may still send", open.mayReadClipboard(from: same, now: 500))
+    open.clipboardRead(from: g)
+    check("guest clipboard limit: one that has arrived makes room for the next", open.mayReadClipboard(from: g, now: 600) && !open.mayReadClipboard(from: g, now: 700))
+    open.left(g)
+    open.clipboardRead(from: g)
+    check("guest clipboard limit: a guest who left is forgotten", (0..<4).allSatisfy { _ in open.mayReadClipboard(from: g, now: 800) } && !open.mayReadClipboard(from: g, now: 900))
 }
 
 private func guestMenuTests() {

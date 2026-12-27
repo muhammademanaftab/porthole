@@ -268,8 +268,8 @@ final class InputInjector {
                                            pause: { try? await Task.sleep(nanoseconds: 6_000_000) })
     }
 
-    func resize(_ m: Message) -> (asked: CGSize, actual: CGSize)? {
-        guard let id = m.win, let live = LiveWindow.lookup(id), let asked = resizeTarget(w: m.w, h: m.h) else { return nil }
+    func resize(_ m: Message, limit: Double) -> (asked: CGSize, actual: CGSize)? {
+        guard let id = m.win, let live = LiveWindow.lookup(id), let asked = resizeTarget(w: m.w, h: m.h, limit: limit) else { return nil }
         let plan = ResizePlan.make(window: live.bounds, asked: asked, areas: Self.usableAreas())
         for attempt in 0..<2 {
             guard let ax = axWindow(id, pid: live.pid) else {
