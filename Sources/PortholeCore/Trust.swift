@@ -392,10 +392,10 @@ public struct ViewerTrust: Codable, Equatable, Sendable {
     }
 
     public mutating func remember(id: String, name: String, address: String) {
-        let key = savedPasswordKey(address)
+        let key = sameAddressKey(address)
         var others = hosts.filter { $0.id != id }
-        for i in others.indices { others[i].addresses.removeAll { savedPasswordKey($0) == key } }
-        let old = hosts.first { $0.id == id }?.addresses.filter { savedPasswordKey($0) != key } ?? []
+        for i in others.indices { others[i].addresses.removeAll { sameAddressKey($0) == key } }
+        let old = hosts.first { $0.id == id }?.addresses.filter { sameAddressKey($0) != key } ?? []
         hosts = [PairedHost(id: id, name: cleanDeviceName(name), addresses: [address] + old)] + others.filter { !$0.addresses.isEmpty }
     }
 

@@ -528,6 +528,11 @@ private func viewerSideTests() {
     for other in ["mini.local:9000", "[fe80::2]", "192.168.1.5", "mini"] {
         expect("access: \(other) is not a paired address", spelled.host(forAddress: other)?.id, nil)
     }
+    var moved = ViewerTrust(hosts: [PairedHost(id: hostID, name: "Mini", addresses: ["mini.local."])])
+    moved.remember(id: "1111222233334444", name: "New", address: "mini.local")
+    moved.remember(id: hostID, name: "Mini", address: "10.0.1.9")
+    expect("viewer trust: an address in another spelling belongs to the Mac paired there last", moved.host(forAddress: "mini.local.")?.id, "1111222233334444")
+
     check("access: only a paired address says that its pairing can't be read",
           first.unreadablePairing(at: "mini.local")?.contains("“Mini”") == true && first.unreadablePairing(at: "10.0.1.9") == nil)
 
