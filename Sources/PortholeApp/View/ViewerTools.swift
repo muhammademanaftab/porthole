@@ -70,7 +70,8 @@ enum ViewerTools {
     static func withWindows(_ host: String, unlock: UnlockEnv.Request? = nil, _ then: @escaping @MainActor (String, [WindowInfo]) -> Void) -> Never {
         let address = resolve(host)
         guard let (cred, hostID) = PasswordStore.credential(for: address) else {
-            fail("no saved pairing or password for \(address). Pair first: porthole request \(address)")
+            fail(PasswordStore.trust.unreadablePairing(at: address).map { "\($0) Or pair again: porthole request \(address)" }
+                ?? "no saved pairing or password for \(address). Pair first: porthole request \(address)")
             finish(1)
         }
         runLoop(timeout: UnlockEnv.cliTimeout(unlock), "waiting for \(address)'s window list") {

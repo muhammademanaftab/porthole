@@ -65,7 +65,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         if let host, let (cred, id) = PasswordStore.credential(for: host) {
             connect(host: host, credential: cred, saved: true, hostID: id)
         } else {
-            showConnect(address: host, ask: args.host.map { askText(nil, $0) })
+            showConnect(address: host, ask: args.host.map { unreadablePairing($0) ?? askText(nil, $0) })
         }
     }
 
@@ -237,6 +237,20 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
             + (pairAgain.contains(address) ? "" : " Its password works too.")
     }
 
+    func unreadablePairing(_ address: String) -> String? {
+        PasswordStore.trust.unreadablePairing(at: address).map {
+            "Porthole \($0) Or pair again: on that Mac, click the Porthole menu-bar icon, choose Pair a New Viewer… and type the code here."
+        }
+    }
+
+    func askForAccess(address: String, name: String?) {
+        if !pairAgain.contains(address), let unreadable = unreadablePairing(address) {
+            connectWindow?.ask(unreadable)
+        } else {
+            requestPairing(address: address, name: name)
+        }
+    }
+
     func reopenRecent(_ p: RecentPortal) {
         VLog.info("recent: reopening \(p.app) — \(p.title) on \(p.hostName) (\(p.host))")
         if let c = connection, RecentPortals.sameHost(c.hostAddress, p.host) {
@@ -248,7 +262,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
         }
         guard let (cred, id) = PasswordStore.credential(for: p.host) else {
             connectWindow?.fill(p.host)
-            requestPairing(address: p.host, name: p.hostName)
+            askForAccess(address: p.host, name: p.hostName)
             return
         }
         pendingRecent = p
@@ -283,7 +297,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
             if !pairAgain.contains(address), let (cred, id) = PasswordStore.credential(for: address) {
                 startConnection(address: address, name: name, credential: cred, saved: true, hostID: id)
             } else {
-                requestPairing(address: address, name: name)
+                askForAccess(address: address, name: name)
             }
             return
         }
@@ -430,7 +444,7 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
             guard !remembered else { return }
             remembered = true
             UserDefaults.standard.set(host, forKey: "host")
-            if case .password(let password) = credential, !PasswordStore.save(password, for: host) {
+            if case .password(let password) = credential, PasswordStore.trust.host(forAddress: host) == nil, !PasswordStore.save(password, for: host) {
                 VLog.warn("the Keychain refused the password for \(host); it will be asked for again next time")
             }
             PasswordStore.knownHosts = rememberHost(PasswordStore.knownHosts, KnownHost(name: name ?? host, address: host))
@@ -495,7 +509,8 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
             connect(host: request.address, credential: cred, saved: true, hostID: id)
             reply = OpenReply(token: request.token, ok: true, message: "the running Porthole switched to \(request.address) to open it")
         case .noCredential:
-            reply = OpenReply(token: request.token, ok: false, message: "the running Porthole has no saved pairing or password for \(request.address)")
+            reply = OpenReply(token: request.token, ok: false, message: "the running Porthole "
+                + (PasswordStore.trust.unreadablePairing(at: request.address) ?? "has no saved pairing or password for \(request.address)"))
         }
         if reply.ok { NSApp.activate() }
         DistributedNotificationCenter.default().postNotificationName(

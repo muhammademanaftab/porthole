@@ -515,6 +515,15 @@ private func viewerSideTests() {
           asked.question.contains("“Mini”") && ["“Mini” (mini.local)", "“Studio”", "10.0.1.9"].allSatisfy(asked.detail.contains))
     check("pair again: only a clear yes replaces it", isYes("y") && isYes(" YES ") && !isYes("") && !isYes("n") && !isYes(nil))
 
+    func access(_ address: String, secret: String?) -> ViewerCredential? {
+        first.credential(for: address, device: "dev", secret: { $0 == hostID ? secret : nil }, password: { "saved" })?.0
+    }
+    expect("access: a paired address uses the pairing", access("MINI.local:7878", secret: "s"), .device(id: "dev", secret: "s"))
+    expect("access: and never the saved password when the secret can't be read", access("mini.local", secret: nil), nil)
+    expect("access: an address without a pairing uses the saved password", access("10.0.1.9", secret: "s"), .password("saved"))
+    check("access: only a paired address says that its pairing can't be read",
+          first.unreadablePairing(at: "mini.local")?.contains("“Mini”") == true && first.unreadablePairing(at: "10.0.1.9") == nil)
+
     t.forget(id: hostID)
     expect("viewer trust: forget", t.host(forAddress: "100.101.102.103"), nil)
     expect("trust key: host id when known", hostKeyForTrust(hostID: hostID, address: "m"), hostID)

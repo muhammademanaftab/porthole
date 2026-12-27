@@ -70,14 +70,11 @@ enum PasswordStore {
     }
 
     static func credential(for address: String) -> (ViewerCredential, hostID: String?)? {
-        if let paired = trust.host(forAddress: address), let secret = secret(forHost: paired.id) {
-            return (.device(id: device.id, secret: secret), paired.id)
-        }
-        return password(for: address).map { (.password($0), nil) }
+        trust.credential(for: address, device: device.id, secret: secret(forHost:)) { password(for: address) }
     }
 
     static func hasAccess(_ host: DiscoveredHost, address: String) -> Bool {
-        credential(for: address) != nil
+        trust.host(forAddress: address) != nil || password(for: address) != nil
     }
 
     static func base(_ key: String) -> [String: Any] { query(key) }

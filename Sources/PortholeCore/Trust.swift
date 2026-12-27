@@ -375,6 +375,16 @@ public struct ViewerTrust: Codable, Equatable, Sendable {
         return hosts.first { $0.addresses.contains { savedPasswordKey($0) == key } }
     }
 
+    public func credential(for address: String, device: @autoclosure () -> String, secret: (String) -> String?,
+                           password: () -> String?) -> (ViewerCredential, hostID: String?)? {
+        guard let paired = host(forAddress: address) else { return password().map { (.password($0), nil) } }
+        return secret(paired.id).map { (.device(id: device(), secret: $0), paired.id) }
+    }
+
+    public func unreadablePairing(at address: String) -> String? {
+        host(forAddress: address).map { "couldn't read the pairing with “\($0.name)” from the Keychain. If macOS asks for access, allow it and connect again." }
+    }
+
     public func host(for discovered: DiscoveredHost) -> PairedHost? {
         discovered.addresses.lazy.compactMap { host(forAddress: $0) }.first
     }
