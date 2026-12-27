@@ -387,6 +387,13 @@ public struct ViewerTrust: Codable, Equatable, Sendable {
         hosts = [PairedHost(id: id, name: cleanDeviceName(name), addresses: [address] + old)] + others.filter { !$0.addresses.isEmpty }
     }
 
+    public mutating func pair(id: String, name: String, address: String, replacing: Bool, storeSecret: () -> Bool) -> PairingSaved {
+        if !replacing, let old = hosts.first(where: { $0.id == id }) { return .exists(old) }
+        guard storeSecret() else { return .failed }
+        remember(id: id, name: name, address: address)
+        return .saved
+    }
+
     public func addresses(of id: String?) -> [String] {
         guard let id else { return [] }
         return hosts.first { $0.id == id }?.addresses ?? []
@@ -395,6 +402,29 @@ public struct ViewerTrust: Codable, Equatable, Sendable {
     public mutating func forget(id: String) {
         hosts.removeAll { $0.id == id }
     }
+}
+
+public enum PairingSaved: Equatable, Sendable {
+    case saved
+    case failed
+    case exists(PairedHost)
+}
+
+public struct PairingReplacement: Sendable {
+    public let question: String
+    public let detail: String
+    public let kept: String
+
+    public init(old: PairedHost, name: String?, address: String) {
+        let answered = name.map { "The Mac that answered at \(address) calls itself “\(cleanDeviceName($0))”." } ?? "A Mac answered at \(address)."
+        question = "Replace the pairing with “\(old.name)”?"
+        detail = "This Mac is already paired with “\(old.name)”\(old.addresses.first.map { " (\($0))" } ?? ""). \(answered) Pairing with it replaces the old pairing. Replace it only if you really paired with that same Mac again."
+        kept = "Nothing was changed. The old pairing with “\(old.name)” is kept. If you really paired with that Mac again, the old pairing no longer works there."
+    }
+}
+
+public func isYes(_ answer: String?) -> Bool {
+    ["y", "yes"].contains(answer?.trimmingCharacters(in: .whitespaces).lowercased())
 }
 
 public func hostKeyForTrust(hostID: String?, address: String) -> String {

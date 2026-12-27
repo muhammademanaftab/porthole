@@ -52,12 +52,28 @@ enum ViewerCLI {
         }
     }
 
+    private static func confirms(_ replacement: PairingReplacement) -> Bool {
+        FileHandle.standardError.write(Data("\(replacement.detail)\n".utf8))
+        guard isatty(STDIN_FILENO) == 1 else { return false }
+        FileHandle.standardError.write(Data("\(replacement.question) [y/N] ".utf8))
+        return isYes(readLine())
+    }
+
     private static func pair(_ host: String, _ code: String) -> Int32 {
         let device = PasswordStore.device.id, name = PasswordStore.deviceName
         switch wait({ await HostDiscovery.pair(address: host, code: code, device: device, name: name) }) {
         case .paired(let secret, let id, let hostName):
             let key = hostKeyForTrust(hostID: id, address: host)
-            guard PasswordStore.savePairing(hostID: key, name: hostName ?? host, address: host, secret: secret) else {
+            var saved = PasswordStore.savePairing(hostID: key, name: hostName ?? host, address: host, secret: secret, replacing: false)
+            if case .exists(let old) = saved {
+                let replacement = PairingReplacement(old: old, name: hostName, address: host)
+                guard confirms(replacement) else {
+                    fail("\(replacement.kept) In that case run porthole pair \(host) in Terminal with a new code and answer y.")
+                    return 1
+                }
+                saved = PasswordStore.savePairing(hostID: key, name: hostName ?? host, address: host, secret: secret, replacing: true)
+            }
+            guard saved == .saved else {
                 fail("The host accepted the code but the Keychain refused to keep the pairing.")
                 return 1
             }

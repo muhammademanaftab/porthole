@@ -298,18 +298,39 @@ final class ViewerApp: NSObject, NSApplicationDelegate {
             w.setBusy(false)
             switch reply {
             case .paired(let deviceSecret, let id, let hostName):
-                self.pairAgain.remove(address)
-                Sounds.play(.paired)
-                let key = hostKeyForTrust(hostID: id, address: address)
-                guard PasswordStore.savePairing(hostID: key, name: hostName ?? name ?? address, address: address, secret: deviceSecret) else {
-                    w.showError("Paired, but the Keychain refused to keep the pairing. Try again.")
-                    return
-                }
-                startConnection(address: address, name: name ?? hostName, credential: .device(id: device.id, secret: deviceSecret),
-                                saved: true, hostID: key)
+                savePairing(deviceSecret, hostID: id, hostName: hostName, address: address, name: name, replacing: false)
             case .refused(let why):
                 Sounds.play(.pairingFailed)
                 w.showError(why)
+            }
+        }
+    }
+
+    func savePairing(_ secret: String, hostID: String?, hostName: String?, address: String, name: String?, replacing: Bool) {
+        guard let w = connectWindow else { return }
+        let key = hostKeyForTrust(hostID: hostID, address: address)
+        switch PasswordStore.savePairing(hostID: key, name: hostName ?? name ?? address, address: address, secret: secret, replacing: replacing) {
+        case .saved:
+            pairAgain.remove(address)
+            Sounds.play(.paired)
+            startConnection(address: address, name: name ?? hostName, credential: .device(id: PasswordStore.device.id, secret: secret),
+                            saved: true, hostID: key)
+        case .failed:
+            w.showError("Paired, but the Keychain refused to keep the pairing. Try again.")
+        case .exists(let old):
+            let replacement = PairingReplacement(old: old, name: hostName, address: address)
+            if !w.isVisible { showConnect(address: address) }
+            let alert = NSAlert()
+            alert.messageText = replacement.question
+            alert.informativeText = replacement.detail
+            alert.addButton(withTitle: "Keep Old Pairing")
+            alert.addButton(withTitle: "Replace")
+            alert.beginSheetModal(for: w.attachedSheet ?? w) { [weak self, weak w] answer in
+                guard answer == .alertSecondButtonReturn else {
+                    w?.showError("\(replacement.kept) In that case pair once more with a new code and choose Replace.")
+                    return
+                }
+                self?.savePairing(secret, hostID: hostID, hostName: hostName, address: address, name: name, replacing: true)
             }
         }
     }

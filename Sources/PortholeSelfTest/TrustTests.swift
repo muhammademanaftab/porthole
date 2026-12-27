@@ -493,6 +493,28 @@ private func viewerSideTests() {
     expect("viewer trust: unknown host", t.host(for: DiscoveredHost(name: "y", lanHost: "y.local", status: .online)), nil)
     expect("viewer trust: encodes and decodes", ViewerTrust.decode(t.encoded), t)
     expect("viewer trust: nothing stored is empty", ViewerTrust.decode(nil), ViewerTrust())
+    var again = ViewerTrust()
+    var secrets: [String] = []
+    func pair(_ id: String, _ address: String, replacing: Bool = false, stored: Bool = true) -> PairingSaved {
+        again.pair(id: id, name: "Mini", address: address, replacing: replacing) { secrets.append(address); return stored }
+    }
+    expect("pair again: a new Mac is saved without a question", pair(hostID, "mini.local"), .saved)
+    let first = again
+    expect("pair again: the same Porthole ID at another address asks first", pair(hostID, "10.0.1.9"), .exists(first.hosts[0]))
+    expect("pair again: and at the same address too", pair(hostID, "mini.local"), .exists(first.hosts[0]))
+    check("pair again: until the answer, the secret and the address stay", secrets == ["mini.local"] && again == first)
+    expect("pair again: a secret that can't be stored changes nothing", pair(hostID, "10.0.1.9", replacing: true, stored: false), .failed)
+    expect("pair again: nothing, not even the address", again, first)
+    expect("pair again: once agreed it is replaced", pair(hostID, "10.0.1.9", replacing: true), .saved)
+    expect("pair again: and the new address comes first", again.addresses(of: hostID), ["10.0.1.9", "mini.local"])
+    expect("pair again: a Mac without an ID at a paired address asks too",
+           [pair(hostKeyForTrust(hostID: nil, address: "old.local"), "old.local"), pair(hostKeyForTrust(hostID: nil, address: "OLD.local:7878"), "OLD.local:7878")],
+           [.saved, .exists(PairedHost(id: "addr:old.local:7878", name: "Mini", addresses: ["old.local"]))])
+    let asked = PairingReplacement(old: first.hosts[0], name: "Stu\u{1b}dio", address: "10.0.1.9")
+    check("pair again: the question names the paired Mac, the new name and the address",
+          asked.question.contains("“Mini”") && ["“Mini” (mini.local)", "“Studio”", "10.0.1.9"].allSatisfy(asked.detail.contains))
+    check("pair again: only a clear yes replaces it", isYes("y") && isYes(" YES ") && !isYes("") && !isYes("n") && !isYes(nil))
+
     t.forget(id: hostID)
     expect("viewer trust: forget", t.host(forAddress: "100.101.102.103"), nil)
     expect("trust key: host id when known", hostKeyForTrust(hostID: hostID, address: "m"), hostID)

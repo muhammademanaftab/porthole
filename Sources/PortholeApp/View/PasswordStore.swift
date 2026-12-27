@@ -46,13 +46,13 @@ enum PasswordStore {
         KeychainCache.read(secretKey(hostID))
     }
 
-    @discardableResult
-    static func savePairing(hostID: String, name: String, address: String, secret: String) -> Bool {
-        guard KeychainCache.write(secretKey(hostID), value: secret, label: "Porthole pairing with \(name)") else { return false }
+    static func savePairing(hostID: String, name: String, address: String, secret: String, replacing: Bool) -> PairingSaved {
         var t = trust
-        t.remember(id: hostID, name: name, address: address)
-        trust = t
-        return true
+        let result = t.pair(id: hostID, name: name, address: address, replacing: replacing) {
+            KeychainCache.write(secretKey(hostID), value: secret, label: "Porthole pairing with \(name)")
+        }
+        if result == .saved { trust = t }
+        return result
     }
 
     static func forget(_ address: String) -> [String] {
