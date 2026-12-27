@@ -600,7 +600,10 @@ final class HostRoom: NSObject, RoomDelegate {
 
     @discardableResult
     private func findGuestFamily(of parent: WindowSnapshot, in tree: WindowTree, appActive: Bool) -> Bool {
-        let baseline = baselines[parent.id] ?? tracker.parent(of: parent.id).flatMap { baselines[$0] } ?? []
+        guard let baseline = GuestFamily.baseline(of: parent.id, parent: tracker.parent(of: parent.id), in: baselines) else {
+            guestFamilies.set([], of: parent.id)
+            return false
+        }
         let suspects = GuestFamily.suspects(of: parent, in: tree, baseline: baseline)
         let ids = Set(suspects.map(\.id))
         guard !suspects.isEmpty else { guestFamilies.set([], of: parent.id); return true }

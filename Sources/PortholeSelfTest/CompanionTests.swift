@@ -279,6 +279,12 @@ func guestFamilyTests() {
            drawnFamily([10: document], tree([over(51, pid: 200, owner: "Mail"), parent], [51: 10])), [])
     expect("guest family: nor any when the app doesn't answer", drawnFamily([:], hung), [])
 
+    let before: [UInt32: Set<UInt32>] = [10: [10, 20], 30: [30]]
+    expect("guest family: the windows from before sharing are the window's own", GuestFamily.baseline(of: 30, parent: 10, in: before), [30])
+    expect("guest family: or for a dialog, those of the window it belongs to", GuestFamily.baseline(of: 11, parent: 10, in: before), [10, 20])
+    expect("guest family: once that window has closed they are unknown, so there is no family", GuestFamily.baseline(of: 11, parent: 10, in: [30: [30]]), nil)
+    expect("guest family: also for a window that belongs to none", GuestFamily.baseline(of: 11, parent: nil, in: before), nil)
+
     let menu = GuestPointer.menuLayer
     let menus = tree([over(41, layer: menu)], [41: 40, 40: 10], hidden: [over(40, layer: menu), parent])
     expect("window tree: a submenu was opened from the window its menu hangs from", menus.opener(of: 41), 10)

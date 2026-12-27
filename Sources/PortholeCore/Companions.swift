@@ -158,6 +158,10 @@ public struct WindowFacts: Equatable, Sendable {
 }
 
 public enum GuestFamily {
+    public static func baseline(of window: UInt32, parent: UInt32?, in baselines: [UInt32: Set<UInt32>]) -> Set<UInt32>? {
+        baselines[window] ?? parent.flatMap { baselines[$0] }
+    }
+
     public static func suspects(of parent: WindowSnapshot, in tree: WindowTree, baseline: Set<UInt32>) -> [WindowSnapshot] {
         CompanionRules.candidates(of: parent, among: tree.windows, baseline: baseline.subtracting(tree.under(parent.id)), excluded: [], appActive: true, isDialog: { _ in true })
     }
