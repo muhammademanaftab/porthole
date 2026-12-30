@@ -161,9 +161,27 @@
   const pickerStatus = (n) => n === 0 ? 'No windows to share on the host.'
     : `${n} window${n === 1 ? '' : 's'} on the host. Each opens in its own tab.`;
 
-  const windowLink = (pw, id) => `?win=${id}#pw=${encodeURIComponent(pw)}`;
+  const windowLink = (id) => `?win=${id}`;
 
-  const pickerLink = (pw) => `?#pw=${encodeURIComponent(pw)}`;
+  const PASSWORD_CHANNEL = 'porthole-password';
+
+  const cameFromPage = (referrer, origin) => referrer.startsWith(`${origin}/`);
+
+  function answerPassword(channel, current) {
+    channel.onmessage = (e) => {
+      const pw = e.data === 'ask' && current();
+      if (pw) channel.postMessage({ pw });
+    };
+  }
+
+  function askPassword(channel, wait = 1000) {
+    return new Promise(resolve => {
+      const done = (pw) => { clearTimeout(timer); channel.close(); resolve(pw); };
+      const timer = setTimeout(() => done(null), wait);
+      channel.onmessage = (e) => { if (e.data.pw) done(e.data.pw); };
+      channel.postMessage('ask');
+    });
+  }
 
   function passwordInAddress(search, hash) {
     const fromHash = new URLSearchParams(String(hash || '').replace(/^#/, '')).get('pw');
@@ -498,5 +516,5 @@
     return { kind, address: host, label: ROUTE_LABELS[kind], text: `${ROUTE_LABELS[kind]} (${host})` };
   }
 
-  return { addressScope, routeKind, sameIPv6Subnet, selectedRoute, ROUTE_LABELS, THUMB_TOPIC, ICON_TOPIC, LOCKED_LIST, filterWindows, pickerNotice, countLabel, statusLine, staleIds, portalTitle, streamWindow, iconRequests, isScreen, isScreenId, randomUUID, ensureRandomUUID, AUDIO_TRACK, isAudioTrack, soundLabel, CLIP_TOPIC, CLIP_MAX_BYTES, clipFits, pasteKeys, isCopyShortcut, createClipboard, createSequence, KEYS, MODIFIER_CODES, MOVE_INTERVAL, PIXELS_PER_LINE, RETRY, mods, pictureIn, norm, placeDialog, createPictures, btnOf, dragButton, countClick, shouldSendMove, scrollDelta, createPointer, keyMessages, releaseKeys, retry, pickerStatus, windowLink, pickerLink, passwordInAddress, guestWindowLink, guestPickerLink, tokenPath, clientId, mayInput, askButton, guestNotice, linkRefusal, sizeLabel, reconnectDelay, RECONNECT_DELAYS, nextReconnectAttempt, STABLE_CONNECTION, createHostWatch, hostReachable, LOCKED_CONTROL, UNLOCK_MAX, UNLOCK_WORKING, UNLOCK_HINT, UNLOCK_NO_ANSWER, UNLOCK_ANSWER_MS, isLockNotice, mayUnlock, unlockTypeable, unlockMessage, unlockOutcome };
+  return { addressScope, routeKind, sameIPv6Subnet, selectedRoute, ROUTE_LABELS, THUMB_TOPIC, ICON_TOPIC, LOCKED_LIST, filterWindows, pickerNotice, countLabel, statusLine, staleIds, portalTitle, streamWindow, iconRequests, isScreen, isScreenId, randomUUID, ensureRandomUUID, AUDIO_TRACK, isAudioTrack, soundLabel, CLIP_TOPIC, CLIP_MAX_BYTES, clipFits, pasteKeys, isCopyShortcut, createClipboard, createSequence, KEYS, MODIFIER_CODES, MOVE_INTERVAL, PIXELS_PER_LINE, RETRY, mods, pictureIn, norm, placeDialog, createPictures, btnOf, dragButton, countClick, shouldSendMove, scrollDelta, createPointer, keyMessages, releaseKeys, retry, pickerStatus, windowLink, PASSWORD_CHANNEL, cameFromPage, answerPassword, askPassword, passwordInAddress, guestWindowLink, guestPickerLink, tokenPath, clientId, mayInput, askButton, guestNotice, linkRefusal, sizeLabel, reconnectDelay, RECONNECT_DELAYS, nextReconnectAttempt, STABLE_CONNECTION, createHostWatch, hostReachable, LOCKED_CONTROL, UNLOCK_MAX, UNLOCK_WORKING, UNLOCK_HINT, UNLOCK_NO_ANSWER, UNLOCK_ANSWER_MS, isLockNotice, mayUnlock, unlockTypeable, unlockMessage, unlockOutcome };
 });

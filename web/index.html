@@ -249,7 +249,6 @@ async function connect(pw) {
     if (guest.window) { $('back').hidden = true; $('oback').hidden = true; }
   } else {
     sessionStorage.setItem('pw', pw);
-    $('back').href = $('oback').href = PC.pickerLink(pw);
   }
   showGuest();
   room = new LK.Room({ adaptiveStream: false, dynacast: false });
@@ -437,11 +436,10 @@ function render() {
   $('refresh').hidden = !loaded && !listError;
   const line = PC.statusLine(link, loaded, windows.length, shown.length);
   if (line) setStatus(line.text, line.state);
-  const pw = sessionStorage.getItem('pw');
   $('list').replaceChildren(...shown.map(w => {
     const a = document.createElement('a');
     a.className = 'card'; a.target = '_blank'; a.dataset.id = w.id;
-    a.href = share ? PC.guestWindowLink(share, w.id) : PC.windowLink(pw, w.id);
+    a.href = share ? PC.guestWindowLink(share, w.id) : PC.windowLink(w.id);
     a.title = PC.portalTitle(w);
     a.innerHTML = '<div class="shot"></div><div class="meta"><span class="blank"></span><div><b></b><span></span></div></div>';
     a.querySelector('b').textContent = w.title || w.app;
@@ -830,7 +828,11 @@ const inAddress = share ? null : PC.passwordInAddress(location.search, location.
 if (inAddress) { sessionStorage.setItem('pw', inAddress.pw); history.replaceState(null, '', inAddress.clean); }
 window.addEventListener('hashchange', () => { if (!share && PC.passwordInAddress('', location.hash)) location.reload(); });
 const pw = share ? null : sessionStorage.getItem('pw');
-if (share || pw) connect(pw).catch(connectFailed); else showPassword();
+if (!share) PC.answerPassword(new BroadcastChannel(PC.PASSWORD_CHANNEL), () => live() ? sessionStorage.getItem('pw') : null);
+if (share || pw) connect(pw).catch(connectFailed);
+else if (PC.cameFromPage(document.referrer, location.origin)) {
+  PC.askPassword(new BroadcastChannel(PC.PASSWORD_CHANNEL)).then(given => { if (given) connect(given).catch(connectFailed); else showPassword(); });
+} else showPassword();
 </script>
 </body>
 </html>

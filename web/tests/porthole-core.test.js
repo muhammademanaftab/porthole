@@ -446,8 +446,8 @@ test('pickerStatus says window or windows', () => {
   assert.equal(pickerStatus(3), '3 windows on the host. Each opens in its own tab.');
 });
 
-test('windowLink percent-encodes the password', () => {
-  assert.equal(windowLink('a b&c=d#e/ő', 42), '?win=42#pw=a%20b%26c%3Dd%23e%2F%C5%91');
+test('windowLink names the window and nothing else', () => {
+  assert.equal(windowLink(42), '?win=42');
 });
 
 test('sizeLabel rounds the point size', () => {
@@ -468,7 +468,7 @@ test('index.html loads porthole-core.js first, uses exactly the shared helpers a
   assert.ok(tag > 0);
   assert.ok(tag < html.indexOf('<script>'));
   const used = [...new Set([...html.matchAll(/\bPC\.(\w+)/g)].map(m => m[1]))].sort();
-  assert.deepEqual(used, ['CLIP_TOPIC', 'ICON_TOPIC', 'RETRY', 'THUMB_TOPIC', 'UNLOCK_ANSWER_MS', 'UNLOCK_HINT', 'UNLOCK_MAX', 'UNLOCK_NO_ANSWER', 'UNLOCK_WORKING', 'askButton', 'clientId', 'clipFits', 'createClipboard', 'createHostWatch', 'createPictures', 'createPointer', 'createSequence', 'ensureRandomUUID', 'filterWindows', 'guestNotice', 'guestPickerLink', 'guestWindowLink', 'hostReachable', 'iconRequests', 'isAudioTrack', 'isCopyShortcut', 'isScreen', 'isScreenId', 'keyMessages', 'linkRefusal', 'mayInput', 'mayUnlock', 'mods', 'nextReconnectAttempt', 'norm', 'passwordInAddress', 'pasteKeys', 'pickerLink', 'pickerNotice', 'pictureIn', 'placeDialog', 'portalTitle', 'reconnectDelay', 'releaseKeys', 'retry', 'scrollDelta', 'selectedRoute', 'sizeLabel', 'soundLabel', 'staleIds', 'statusLine', 'streamWindow', 'tokenPath', 'unlockMessage', 'unlockOutcome', 'windowLink']);
+  assert.deepEqual(used, ['CLIP_TOPIC', 'ICON_TOPIC', 'PASSWORD_CHANNEL', 'RETRY', 'THUMB_TOPIC', 'UNLOCK_ANSWER_MS', 'UNLOCK_HINT', 'UNLOCK_MAX', 'UNLOCK_NO_ANSWER', 'UNLOCK_WORKING', 'answerPassword', 'askButton', 'askPassword', 'cameFromPage', 'clientId', 'clipFits', 'createClipboard', 'createHostWatch', 'createPictures', 'createPointer', 'createSequence', 'ensureRandomUUID', 'filterWindows', 'guestNotice', 'guestPickerLink', 'guestWindowLink', 'hostReachable', 'iconRequests', 'isAudioTrack', 'isCopyShortcut', 'isScreen', 'isScreenId', 'keyMessages', 'linkRefusal', 'mayInput', 'mayUnlock', 'mods', 'nextReconnectAttempt', 'norm', 'passwordInAddress', 'pasteKeys', 'pickerNotice', 'pictureIn', 'placeDialog', 'portalTitle', 'reconnectDelay', 'releaseKeys', 'retry', 'scrollDelta', 'selectedRoute', 'sizeLabel', 'soundLabel', 'staleIds', 'statusLine', 'streamWindow', 'tokenPath', 'unlockMessage', 'unlockOutcome', 'windowLink']);
   for (const name of used) assert.notEqual(core[name], undefined, name);
   for (const copy of ['function mods', 'KEYS =', 'deltaMode', 'Math.min(r.width', 'function retry', '&win=${', 'Math.round(w.w)', 'normalize(', '.every(t']) {
     assert.equal(html.includes(copy), false, copy);
@@ -710,19 +710,12 @@ test('iconRequests asks once per app, in list order, up to a limit', () => {
   assert.deepEqual(core.iconRequests([]), []);
 });
 
-test('pickerLink goes back to the window list with the same password', () => {
-  assert.equal(core.pickerLink('a b&c'), '?#pw=a%20b%26c');
-});
-
 test('the password travels in the fragment and is taken out of the address', () => {
   assert.deepEqual(core.passwordInAddress('?win=7', '#pw=a%20b%26c'), { pw: 'a b&c', clean: '?win=7' });
   assert.deepEqual(core.passwordInAddress('', '#pw=x'), { pw: 'x', clean: '?' });
   assert.deepEqual(core.passwordInAddress('?pw=old%2Bstyle&win=3', ''), { pw: 'old+style', clean: '?win=3' });
   assert.equal(core.passwordInAddress('?win=3', ''), null);
   assert.equal(core.passwordInAddress('?share=t', '#x=1'), null);
-  const link = core.windowLink('p w', 9);
-  const [search, hash] = [link.slice(0, link.indexOf('#')), link.slice(link.indexOf('#'))];
-  assert.deepEqual(core.passwordInAddress(search, hash), { pw: 'p w', clean: '?win=9' });
 });
 
 test('statusLine lets a connection problem win over the window count', () => {
