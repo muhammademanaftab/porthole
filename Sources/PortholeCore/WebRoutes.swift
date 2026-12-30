@@ -182,7 +182,7 @@ public struct WebRoutes {
         return Self.json("200 OK", ["url": "ws://\(Self.hostname(from: hostHeader)):\(livekitPort)", "token": token, "guest": guest])
     }
 
-    public func mintShare(window target: String?, control: Bool, wifiOnly: Bool, ttl: TimeInterval?) -> HTTPResponse {
+    public func mintShare(window target: String?, control: Bool, sound: Bool, wifiOnly: Bool, ttl: TimeInterval?) -> HTTPResponse {
         guard let shares else { return HTTPResponse("404 Not Found", "text/plain", "not found") }
         var window: UInt32?
         var label = ShareLinks.pickerLabel
@@ -198,7 +198,7 @@ public struct WebRoutes {
                                                   "matches": list.map { ["id": $0.id, "app": $0.app, "title": $0.title] }])
             }
         }
-        guard let minted = shares.mint(window: window, label: label, control: control, ttl: ttl ?? ShareLinks.defaultTTL) else {
+        guard let minted = shares.mint(window: window, label: label, control: control, sound: sound, ttl: ttl ?? ShareLinks.defaultTTL) else {
             return Self.json("500 Internal Server Error", ["error": "The host couldn't save the link."])
         }
         let addrs: (lan: String?, tailnet: String?) = shareAddresses?() ?? (nil, nil)
@@ -212,7 +212,7 @@ public struct WebRoutes {
     }
 
     static func linkJSON(_ l: ShareLink) -> [String: Any] {
-        var o: [String: Any] = ["id": l.id, "label": l.label, "control": l.control,
+        var o: [String: Any] = ["id": l.id, "label": l.label, "control": l.control, "sound": l.allowsSound,
                                 "expires": ISO8601DateFormatter().string(from: l.expires), "created": ISO8601DateFormatter().string(from: l.created)]
         if let w = l.window { o["window"] = w }
         return o
@@ -267,7 +267,7 @@ public struct WebRoutes {
         let query = Dictionary((comps.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { a, _ in a })
         switch comps.path {
         case "/local/share":
-            return mintShare(window: query["window"], control: query["control"] == "1", wifiOnly: query["wifi"] == "1",
+            return mintShare(window: query["window"], control: query["control"] == "1", sound: query["sound"] == "1", wifiOnly: query["wifi"] == "1",
                              ttl: query["ttl"].flatMap(TimeInterval.init))
         case "/local/shares":
             guard let shares else { return HTTPResponse("404 Not Found", "text/plain", "not found") }

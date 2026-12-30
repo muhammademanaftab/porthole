@@ -28,7 +28,7 @@ enum ShareCommand {
         } else if let id = o.revoke {
             reply = request("/local/unshare", ["id": id])
         } else {
-            reply = request("/local/share", ["window": o.window ?? "", "control": o.control ? "1" : "0", "wifi": o.wifiOnly ? "1" : "0",
+            reply = request("/local/share", ["window": o.window ?? "", "control": o.control ? "1" : "0", "sound": o.sound ? "1" : "0", "wifi": o.wifiOnly ? "1" : "0",
                                              "ttl": o.ttl.map { String(Int($0)) } ?? ""])
         }
         guard let reply else {

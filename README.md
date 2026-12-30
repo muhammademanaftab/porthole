@@ -163,6 +163,8 @@ Links to one window that were made with 0.1.0 stop working. Make new ones.
 
 A link opens in any browser on your network or tailnet, without the password. It lasts 24 hours unless you choose otherwise. A link to one window also ends when you log out or restart the shared Mac, or when that window closes. A link to the window picker shows all windows, so give it only to people who may see them all.
 
+A guest of a one-window link hears nothing, because macOS gives Porthole the sound of the whole app and not of one window. If you want them to hear it, make the link with **Guests hear the whole app, also its other windows**, or with `porthole share --sound`. They then hear everything the app plays, also from its other windows and tabs, as long as no other window is shared. Guests of a link to the window picker always hear the shared apps.
+
 Guests watch by default. There are two ways to let one type and click:
 
 - **Allow one guest.** A guest can ask for control, and a notice on the shared Mac asks you. Your answer lasts until the guest leaves or reloads the page. A view-only link always asks.

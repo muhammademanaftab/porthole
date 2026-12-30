@@ -10,12 +10,13 @@ public struct ShareLink: Codable, Equatable, Sendable {
     public var expires: Date
     public var session: String?
     public var bundle: String?
+    public var sound: Bool?
 
     public init(id: String, tokenHash: String, window: UInt32?, label: String, control: Bool, created: Date, expires: Date,
-                session: String? = nil, bundle: String? = nil) {
+                session: String? = nil, bundle: String? = nil, sound: Bool? = nil) {
         self.id = id; self.tokenHash = tokenHash; self.window = window; self.label = label
         self.control = control; self.created = created; self.expires = expires
-        self.session = session; self.bundle = bundle
+        self.session = session; self.bundle = bundle; self.sound = sound
     }
 
     public var isPicker: Bool { window == nil }
@@ -31,6 +32,10 @@ public struct ShareLink: Codable, Equatable, Sendable {
     public var kindLabel: String { isPicker ? "Window picker" : "One window" }
 
     public var accessLabel: String { control ? "May control" : "View only" }
+
+    public var allowsSound: Bool { isPicker || sound == true }
+
+    public var soundLabel: String { allowsSound ? "With sound" : "No sound" }
 }
 
 public enum ShareLinks {
@@ -142,7 +147,7 @@ public final class ShareLinkStore: @unchecked Sendable {
         return ok
     }
 
-    public func mint(window: UInt32?, label: String, control: Bool, ttl: TimeInterval = ShareLinks.defaultTTL,
+    public func mint(window: UInt32?, label: String, control: Bool, sound: Bool = false, ttl: TimeInterval = ShareLinks.defaultTTL,
                      token: String = randomSecret(bytes: 24), id: String? = nil) -> (link: ShareLink, token: String)? {
         let now = clock()
         let ttl = ttl.isNaN ? ShareLinks.defaultTTL : min(max(ttl, 60), 30 * 24 * 3600)
@@ -153,7 +158,7 @@ public final class ShareLinkStore: @unchecked Sendable {
         let clean = cleanDeviceName(label.isEmpty ? (window == nil ? ShareLinks.pickerLabel : "Window") : label)
         let link = ShareLink(id: linkID, tokenHash: secretDigest(token), window: window, label: String(clean.prefix(80)),
                              control: control, created: now, expires: now.addingTimeInterval(ttl),
-                             session: window == nil ? nil : session, bundle: window.flatMap(owner))
+                             session: window == nil ? nil : session, bundle: window.flatMap(owner), sound: window == nil ? nil : sound)
         live.append(link)
         if live.count > ShareLinks.maxLinks { live.removeFirst(live.count - ShareLinks.maxLinks) }
         return store(live) ? (link, token) : nil
@@ -342,7 +347,7 @@ public struct TrackGrantPlan: Equatable, Sendable {
 
     public static func audioAllowed(_ link: ShareLink, sharedParents: Set<UInt32>) -> Bool {
         guard let only = link.window else { return true }
-        return sharedParents.subtracting([only]).isEmpty
+        return link.allowsSound && sharedParents.subtracting([only]).isEmpty
     }
 }
 
@@ -396,6 +401,7 @@ public enum ShareText {
         let what = body["window"] != nil ? (body["label"] as? String ?? "one window") : "the window picker"
         var access = control ? "guests may type and click" : "view only; a guest can ask to control"
         if control && !allow { access = "a control link, but Allow Remote Control is off, so guests watch and ask" }
+        if body["window"] != nil { access += body["sound"] as? Bool == true ? ", with the sound of the whole app" : ", no sound" }
         let expires = (body["expires"] as? String).flatMap { ISO8601DateFormatter().date(from: $0) }
         let left = expires.map { formatDuration($0.timeIntervalSince(now)) } ?? "?"
         let id = body["id"] as? String ?? "?"
@@ -419,6 +425,7 @@ public enum ShareText {
 public struct ShareOptions: Equatable, Sendable {
     public var window: String?
     public var control = false
+    public var sound = false
     public var wifiOnly = false
     public var list = false
     public var revoke: String?

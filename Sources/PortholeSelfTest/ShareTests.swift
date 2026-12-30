@@ -83,6 +83,9 @@ private func shareStoreTests() {
     check("share store: link ids are 8 hex characters", store.links().allSatisfy { ShareLinks.isValidID($0.id) })
     expect("share store: a garbled file reads as no links", ShareLinks.decode(Data("{".utf8)), nil)
     expect("share labels: ttl choices read well", ShareLinks.ttlChoices.map(ShareLinks.ttlLabel), ["1 hour", "8 hours", "24 hours", "7 days"])
+    check("share store: a window link has no sound unless it was asked for", store.mint(window: 77, label: "w", control: false)?.link.allowsSound == false
+          && store.mint(window: 77, label: "w", control: false, sound: true)?.link.allowsSound == true)
+    check("share store: a picker link always has it", store.mint(window: nil, label: "", control: false)?.link.allowsSound == true)
 }
 
 private func shareSessionTests() {
@@ -120,7 +123,7 @@ private func shareSessionTests() {
     old.session = nil
     check("share session: a window link with no session recorded is dropped", !old.belongs(to: "login-1") && !old.belongs(to: ""))
     let saved = Data(#"{"version":1,"links":[{"id":"0a1b2c3d","tokenHash":"h","window":5,"label":"w","control":true,"created":"1970-01-12T13:46:40Z","expires":"1970-01-13T13:46:40Z"}]}"#.utf8)
-    check("share session: links saved by an older version are read without a session", ShareLinks.decode(saved)?.first.map { $0.session == nil && $0.bundle == nil } == true)
+    check("share session: links saved by an older version are read without a session", ShareLinks.decode(saved)?.first.map { $0.session == nil && $0.bundle == nil && !$0.allowsSound } == true)
     try? saved.write(to: dir.appendingPathComponent(ShareLinks.fileName))
     expect("share session: and dropped", store("login-1").links().count, 0)
     check("share session: this login has a stable id", !LoginSession.id.isEmpty && LoginSession.id == LoginSession.read())
@@ -242,8 +245,15 @@ private func trackPlanTests() {
            grant("PA_g1")?.trackSids, ["TR_77", "TR_99"])
     expect("track plan: a picker guest sees every window and the sound", grant("PA_g2")?.trackSids, ["TR_77", "TR_88", "TR_99", "TR_AUD"])
     check("track plan: a guest whose link is gone sees nothing", grant("PA_g3")?.allTracks == false && grant("PA_g3")?.trackSids == [])
-    let alone = TrackGrantPlan.make(participants: [g1], tracks: tracks, link: { links[$0] }, parent: parent, sharedParents: [77])
-    expect("track plan: a window guest hears the sound while only its window is shared", alone.grants.first?.trackSids, ["TR_77", "TR_88", "TR_99", "TR_AUD"].filter { $0 != "TR_88" })
+    func windowGuest(sound: Bool?, shared: Set<UInt32>) -> [String]? {
+        var link = window
+        link.sound = sound
+        return TrackGrantPlan.make(participants: [g1], tracks: tracks, link: { _ in link }, parent: parent, sharedParents: shared).grants.first?.trackSids
+    }
+    expect("track plan: a window guest hears nothing, because the sound is the whole app's", windowGuest(sound: false, shared: [77]), ["TR_77", "TR_99"])
+    expect("track plan: nor does one whose link was made before links had a sound choice", windowGuest(sound: nil, shared: [77]), ["TR_77", "TR_99"])
+    expect("track plan: with a link made for sound it does while only its window is shared", windowGuest(sound: true, shared: [77]), ["TR_77", "TR_99", "TR_AUD"])
+    expect("track plan: and not while another window is shared too", windowGuest(sound: true, shared: [77, 88]), ["TR_77", "TR_99"])
     check("track plan: the same input gives the same plan", plan == TrackGrantPlan.make(participants: [g2, mac, g1, gone], tracks: tracks, link: { links[$0] }, parent: parent, sharedParents: [77, 88]))
 }
 
@@ -293,6 +303,7 @@ private func shareRouteTests() {
     let links = body["links"] as? [[String: Any]] ?? []
     check("share route: minting a window link answers 200 with two links", minted.status == "200 OK" && links.count == 2)
     check("share route: it names the window", body["window"] as? Int == 77 && body["label"] as? String == "Safari — Apple")
+    check("share route: and says that it has no sound", body["sound"] as? Bool == false)
     check("share route: the links never contain the host password", !String(decoding: minted.body, as: UTF8.self).contains("pw-123"))
     expect("share route: the host was told the list changed", changed, 1)
     let url = links.first?["url"] as? String ?? ""
@@ -333,7 +344,8 @@ private func shareRouteTests() {
     expect("guest token: the password still works for owners", routes.respond(to: req("/token?pw=pw-123")).status, "200 OK")
     expect("guest token: a share token is not a password", routes.respond(to: req("/token?pw=\(token)")).status, "403 Forbidden")
 
-    let ctl = json(local("/local/share?window=77&control=1").body) ?? [:]
+    let ctl = json(local("/local/share?window=77&control=1&sound=1").body) ?? [:]
+    check("share route: sound=1 makes a link with sound", ctl["sound"] as? Bool == true)
     let ctlToken = URLComponents(string: (ctl["links"] as? [[String: Any]])?.first?["url"] as? String ?? "")?.queryItems?.first { $0.name == "share" }?.value ?? ""
     check("guest token: a control link watches while Allow Remote Control is off",
           (json(routes.respond(to: req("/token?share=\(ctlToken)")).body)?["guest"] as? [String: Any])?["control"] as? Bool == false)
@@ -383,6 +395,8 @@ private func shareCLITests() {
         return nil
     }
     check("cli share: no arguments shares the picker, view only", opts([]) == ShareOptions())
+    expect("cli share: no sound unless --sound", [opts(["Safari"])?.sound, opts(["Safari", "--sound"])?.sound], [false, true])
+    check("cli share: --list with --sound is refused", opts(["--list", "--sound"]) == nil)
     var w = ShareOptions(); w.window = "Safari Apple"; w.control = true; w.wifiOnly = true
     expect("cli share: window words, --control and --wifi", opts(["Safari", "--control", "Apple", "--wifi"]), w)
     expect("cli share: --ttl 2h", opts(["--ttl", "2h"])?.ttl, 7200)
@@ -392,13 +406,16 @@ private func shareCLITests() {
     check("cli share: --revoke needs an id", opts(["--revoke"]) == nil)
     check("cli share: --list with a window is refused", opts(["--list", "Safari"]) == nil)
     check("cli share: unknown options are refused", opts(["--everyone"]) == nil)
-    check("cli usage: documents share", cliUsage.contains("share [window] [--control] [--wifi]"))
+    check("cli usage: documents share", cliUsage.contains("share [window] [--control] [--sound] [--wifi]"))
     let text = ShareText.minted(["id": "0a1b2c3d", "control": false, "window": 77, "label": "Safari — Apple", "allowRemoteControl": false,
                                  "expires": ISO8601DateFormatter().string(from: Date(timeIntervalSince1970: 86400)),
                                  "links": [["kind": "wifi", "url": "http://192.168.1.20:7878/?share=t"], ["kind": "tailnet", "url": "http://100.70.1.2:7878/?share=t"]]],
                                 now: Date(timeIntervalSince1970: 0))
     check("cli share: prints the Wi-Fi link first, then the tailnet", text.hasPrefix("This Wi-Fi  http://192.168.1.20:7878/?share=t\nTailnet     http://100.70.1.2:7878/?share=t"))
     check("cli share: says view only, the expiry and how to revoke", text.contains("view only") && text.contains("Expires in 1d 0h") && text.contains("porthole share --revoke 0a1b2c3d"))
+    check("cli share: says that a window link has no sound", text.contains("no sound"))
+    let loud = ShareText.minted(["id": "x", "control": false, "sound": true, "window": 77, "links": []])
+    check("cli share: or that its guests hear the whole app", loud.contains("with the sound of the whole app"))
     let ctl = ShareText.minted(["id": "x", "control": true, "allowRemoteControl": false, "links": []])
     check("cli share: a control link with the switch off says guests ask", ctl.contains("Allow Remote Control is off"))
     let viewOnly = ShareText.minted(["id": "x", "control": false, "allowRemoteControl": true, "links": []])
