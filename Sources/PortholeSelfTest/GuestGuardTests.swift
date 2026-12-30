@@ -477,9 +477,16 @@ private func menuOwnersTests() {
     check("menu owners: and its answer kept for ten times as long as it took", ask(menu, takes: 0.01, answer: 20) == 10 && asked == 1)
     clock += 0.06
     check("menu owners: then it is asked again", ask(menu, takes: 0.01, answer: 20) == 20 && asked == 2)
+    clock += 0.2
+    _ = ask(menu, takes: 0.1, answer: 10)
+    clock += 0.2
+    expect("menu owners: a slow yes is trusted for a moment", ask(menu, takes: 0, answer: 20), 10)
+    clock += 0.2
+    check("menu owners: after that it counts as a no until the app may be asked again", ask(menu, takes: 0, answer: 20) == nil && asked == 3)
+    clock += 1
     var moved = menu
     moved.bounds.size.height = 200
     expect("menu owners: a menu of another size in the same window is a new one", ask(moved, takes: 0.25, answer: nil), nil)
     clock += 2
-    check("menu owners: an app that didn't answer isn't asked again at once, and the menu stays refused", ask(moved, takes: 0, answer: 10) == nil && asked == 3)
+    check("menu owners: an app that didn't answer isn't asked again at once, and the menu stays refused", ask(moved, takes: 0, answer: 10) == nil && asked == 4)
 }

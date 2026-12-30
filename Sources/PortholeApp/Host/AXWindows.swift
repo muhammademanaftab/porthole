@@ -103,7 +103,7 @@ enum AXWindows {
             path.append(step)
             hit = step.isWindow || CFGetTypeID(values[3]) != AXUIElementGetTypeID() ? nil : (values[3] as! AXUIElement)
         }
-        return hit == nil ? path : nil
+        return hit == nil && ProcessInfo.processInfo.systemUptime < end ? path : nil
     }
 
     private static func bounds(_ position: CFTypeRef, _ size: CFTypeRef) -> CGRect? {

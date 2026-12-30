@@ -343,6 +343,13 @@ func guestFamilyTests() {
     expect("tracker: when it closes it is gone at once", menuPoll([], [:]), [.gone(40, told: ["mac-a", "guest-b"])])
     _ = menuPoll([rightClick], [40: 10])
     expect("tracker: also when it is still there but no longer shown to be the window's", menuPoll([rightClick], [:]), [.gone(40, told: ["mac-a", "guest-b"])])
+    var pair = CompanionTracker()
+    let neighbour = over(20)
+    let shares = both.merging([20: CompanionTracker.Parent(window: neighbour, baseline: [10, 20], viewers: ["mac-c"])]) { a, _ in a }
+    func pairPoll(_ owner: UInt32) -> [CompanionTracker.Action] { pair.update(parents: shares, windows: [rightClick, neighbour, parent], menus: [40: owner]) { _, _ in [] } }
+    _ = pairPoll(10)
+    expect("tracker: a menu that turns up at another shared window is gone from the first", pairPoll(20), [.gone(40, told: ["mac-a", "guest-b"])])
+    expect("tracker: and then offered at the other", announced(pairPoll(20)), ["40>mac-c"])
     _ = menuPoll([sheet], [:])
     expect("tracker: a menu in the window's sheet is offered over the window", mt.parent(of: 33) == nil ? announced(menuPoll([rightClick, sheet], [40: 33])) : [], ["40>guest-b", "40>mac-a"])
     expect("tracker: that menu's parent is the shared window", mt.parent(of: 40), 10)

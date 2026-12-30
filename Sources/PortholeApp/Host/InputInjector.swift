@@ -34,14 +34,14 @@ final class InputInjector {
     func handle(_ m: Message, from who: String, guest: GuestWindows? = nil) {
         guard let id = m.win, let live = LiveWindow.lookup(id) else { return }
         let focus: () -> Void = { [weak self] in self?.focus(id: id, live: live) }
-        if let guest, m.t == .key || m.t == .text, !guestMayType(m, from: who, id: guest.window, live: live, windows: guest) { return }
+        if let guest, m.t == .key || m.t == .text, !guestMayType(m, from: who, windows: guest) { return }
         let target: ((CGPoint) -> GuestPointer.Target)? = guest.map { guest in
             { [weak self] in self?.target(at: $0, window: guest.window, companions: guest.family()) ?? .elsewhere }
         }
         switch m.t {
         case .mouse: mouse(m, from: who, window: id, bounds: live.bounds, focus: focus, target: target, refresh: guest?.refresh ?? { true })
         case .scroll: scroll(m, bounds: live.bounds, target: target)
-        case .key: key(m, from: who, window: guest?.window ?? id, guest: guest != nil, focus: guest == nil ? focus : {})
+        case .key: key(m, from: who, window: id, guest: guest != nil, focus: guest == nil ? focus : {})
         case .text: text(m, focus: guest == nil ? focus : {})
         case .resize: break
         default: break
@@ -106,7 +106,9 @@ final class InputInjector {
         return landed
     }
 
-    private func guestMayType(_ m: Message, from who: String, id: UInt32, live: LiveWindow, windows: GuestWindows) -> Bool {
+    private func guestMayType(_ m: Message, from who: String, windows: GuestWindows) -> Bool {
+        let id = windows.window
+        guard let live = LiveWindow.lookup(id) else { return false }
         if m.t == .key, let code = m.code {
             if m.down == false { return held.isHeld(.key(code), by: who) }
             let mods = Modifiers(rawValue: m.mods ?? 0).union(held.modifiers())
@@ -170,9 +172,9 @@ final class InputInjector {
                                  inPanelService: service.map(CompanionRules.isPanelService) ?? false, window: id, owner: owner, family: Dictionary(uniqueKeysWithValues: owners))
     }
 
-    func releaseKeysWithoutKeyboard(of isGuest: (String) -> Bool, family: (UInt32) -> Set<UInt32>) {
+    func releaseKeysWithoutKeyboard(of isGuest: (String) -> Bool, home: (UInt32) -> UInt32?, family: (UInt32) -> Set<UInt32>) {
         for holder in held.keyHolders where isGuest(holder.who) {
-            if let live = LiveWindow.lookup(holder.window), hasKeyboard(holder.window, owner: live.pid, family: family(holder.window)) { continue }
+            if let home = home(holder.window), let live = LiveWindow.lookup(home), hasKeyboard(home, owner: live.pid, family: family(home)) { continue }
             Log.debug("input: letting go of the keys guest \(holder.who) held; window \(holder.window) lost the keyboard")
             releaseHeld(by: holder.who, window: holder.window)
         }

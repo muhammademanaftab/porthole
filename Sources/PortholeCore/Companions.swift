@@ -355,7 +355,8 @@ public struct CompanionTracker: Sendable {
         }
         attached = attached.filter { byID[$0.key] != nil }
         for (menu, owner) in menus {
-            if let w = byID[menu], let home = home(of: owner, in: parentIDs), parents[home]?.window != nil { claimed[menu] = (w, home) }
+            guard let w = byID[menu], let home = home(of: owner, in: parentIDs), parents[home]?.window != nil else { continue }
+            if records[menu].map({ $0.parent == home }) ?? true { claimed[menu] = (w, home) }
         }
         for id in records.keys.sorted() where claimed[id] == nil {
             let parentLeft = parents[records[id]?.parent ?? 0] == nil
