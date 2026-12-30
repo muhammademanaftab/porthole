@@ -58,6 +58,8 @@ CI runs these for every pull request: the tests on macOS 15 and macOS 26, the we
 
 The tests cannot cover capture, typing or the windows themselves, so try those by hand and say in the pull request what you tried.
 
+### With a Mac
+
 - **With one Mac:** build the app with `scripts/bundle.sh`, open `dist/Porthole.app`, turn on **Settings › Sharing › Share this Mac**, then open `http://localhost:7878` in a browser on the same Mac. This exercises the host: capture, input, sound, clipboard and share links.
 - **With two Macs:** install the app on both and pair them. Changes to pairing, discovery and the viewer's windows need this.
 - `PORTHOLE_HOME=/some/folder` keeps `config.json`, this Mac's ID, the Macs paired with it, share links, guess limits and state files in another folder. It does not isolate a second Porthole:
@@ -70,6 +72,23 @@ The tests cannot cover capture, typing or the windows themselves, so try those b
 - `porthole doctor` checks permissions, ports and pairing on the Mac it runs on.
 
 With ad hoc signing macOS asks for Screen Recording and Accessibility again after every rebuild. A self-signed code-signing certificate named "Porthole Dev" in your keychain avoids that (see the README).
+
+### Without a Mac
+
+The browser viewer can be tried on any computer. Both ways below need no `npm install`, and neither do the web tests.
+
+- **The fake Mac:** `node web/dev/server.js` prints an address, a password and a few share links. It shows made-up windows with a moving picture, prints every input message it gets and answers **Ask to Control**. Stop it with Ctrl+C and start it again to see the page reconnect. It listens only on your own computer. Keep to five tabs: a browser holds no more than six connections to it at a time.
+- **Pages without a connection:** `python3 -m http.server 8000 --directory web` serves the plain files, so every connection fails:
+
+  | Address | What you see |
+  |---|---|
+  | `http://localhost:8000/` | The password form |
+  | `http://localhost:8000/?share=x` | The error page of the window list |
+  | `http://localhost:8000/?share=x&win=1` | "Can't Open This Window" |
+
+The fake Mac has no real apps, no sound, no lock screen and no LiveKit connection, and it never sends what was copied. If your change touches one of these, say so in the pull request and a maintainer tries it on a Mac.
+
+If the page uses a new helper from `porthole-core.js` (`PC.something`), add its name to the list in `web/tests/porthole-core.test.js`. That test fails until you do.
 
 ## Pull requests
 

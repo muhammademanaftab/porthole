@@ -51,7 +51,7 @@ if [ ! -e "$APP/Contents/Library/LaunchAgents/io.github.muhammademanaftab.portho
 for f in index.html porthole-core.js livekit-client.umd.min.js; do
   if [ -f "$WEB/$f" ]; then pass "web/$f is bundled"; else fail "web/$f is bundled"; fi
 done
-for f in tests package.json; do
+for f in tests dev package.json; do
   if [ -e "$WEB/$f" ]; then fail "web/$f is not bundled"; else pass "web/$f is not bundled"; fi
 done
 extra=$(find "$WEB" -mindepth 1 \( -type d -o -name '.*' -o ! \( -name index.html -o -name '*.js' -o -name '*.css' -o -name '*.png' -o -name '*.webmanifest' \) \) 2>/dev/null)
