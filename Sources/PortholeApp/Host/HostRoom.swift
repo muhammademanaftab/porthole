@@ -65,7 +65,7 @@ final class HostRoom: NSObject, RoomDelegate {
 
     var openWindowCount: Int { parentIDs.count }
 
-    private var parentIDs: [UInt32] { sessions.keys.filter { tracker.parent(of: $0) == nil }.sorted() }
+    private var parentIDs: [UInt32] { sessions.keys.filter { tracker.parent(of: $0) == nil && (shared[$0] != nil || !tracker.wasCompanion($0)) }.sorted() }
 
     var sharedWindows: [(info: WindowInfo, viewers: Int)] {
         WindowFilter.sortedForPicker(parentIDs.compactMap { shared[$0] }).map { ($0, registry.viewers[$0.id]?.count ?? 0) }
@@ -562,8 +562,9 @@ final class HostRoom: NSObject, RoomDelegate {
         let windows = Self.onScreenWindowsWithBundles()
         let byID = Dictionary(windows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        input.forgetMenus(except: Set(byID.keys))
-        let tree = input.naming(WindowParents.tree(windows), owners: Set((parents + tracker.records.keys).compactMap { byID[$0]?.pid }))
+        let seen = WindowParents.tree(windows)
+        input.sawWindows(seen)
+        let tree = input.naming(seen, owners: Set((parents + tracker.records.keys).compactMap { byID[$0]?.pid }))
         let menus = tree.separateMenus
         let familiesBefore = guestFamilies
         guestPaces = guestPaces.filter { withGuests.contains($0.key) }

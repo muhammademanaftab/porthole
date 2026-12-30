@@ -63,11 +63,16 @@ final class InputInjector {
     private func target(at p: CGPoint, window id: UInt32, companions: Set<UInt32>) -> GuestPointer.Target {
         let flipped = NSPoint(x: p.x, y: CGDisplayBounds(CGMainDisplayID()).height - p.y)
         let hit = NSWindow.windowNumber(at: flipped, belowWindowWithWindowNumber: 0)
-        return GuestPointer.target(at: p, on: windowSnapshot(UInt32(clamping: hit)), window: id, companions: companions,
-                                   opener: { naming(WindowParents.tree([$0]), window: id, family: companions).opener(of: $0.id) })
+        let target = GuestPointer.target(at: p, on: windowSnapshot(UInt32(clamping: hit)), window: id, companions: companions,
+                                         opener: { naming(WindowParents.tree([$0]), window: id, family: companions).opener(of: $0.id) })
+        guard target == .companion else { return target }
+        return NSWindow.windowNumber(at: flipped, belowWindowWithWindowNumber: 0) == hit ? target : .elsewhere
     }
 
-    func forgetMenus(except ids: Set<UInt32>) { menuOwners.keep(onScreen: ids) }
+    func sawWindows(_ tree: WindowTree) {
+        menus = tree
+        menuOwners.keep(onScreen: tree.ids)
+    }
 
     func naming(_ tree: WindowTree, owners pids: Set<pid_t>) -> WindowTree {
         var tree = tree
