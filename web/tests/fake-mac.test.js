@@ -60,6 +60,17 @@ test('the fake Mac serves the page with its own LiveKit and nothing else from th
   assert.equal(await core.hostReachable((p, o) => fetch(base + p, o)), true);
 });
 
+test('the fake Mac sends the same headers as the real one', async (t) => {
+  const { base } = await fakeMac(t);
+  const swift = fs.readFileSync(path.join(__dirname, '../../Sources/PortholeCore/WebRoutes.swift'), 'utf8');
+  const page = await fetch(`${base}/`);
+  assert.equal(page.headers.get('content-security-policy'), swift.match(/contentPolicy = "([^"]+)"/)[1]);
+  assert.equal(page.headers.get('referrer-policy'), swift.match(/"Referrer-Policy", "([^"]+)"/)[1]);
+  const script = await fetch(`${base}/porthole-core.js`);
+  assert.equal(script.headers.get('content-security-policy'), null);
+  for (const answer of [page, script, await fetch(`${base}/hello`)]) assert.equal(answer.headers.get('x-content-type-options'), 'nosniff');
+});
+
 test('the fake Mac refuses a wrong password and an unknown link like the real one', async (t) => {
   const { base } = await fakeMac(t);
   const wrong = await fetch(base + core.tokenPath({ pw: 'nope' }));

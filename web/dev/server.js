@@ -7,6 +7,10 @@ const WEB = path.join(__dirname, '..');
 const HOST_NAME = 'Fake Mac';
 const PASSWORD = 'fake-password';
 const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const PAGE_HEADERS = {
+  'Content-Security-Policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self' ws: http:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'Referrer-Policy': 'same-origin',
+};
 const LINKS = {
   'view-only': { window: 101, control: false, allows: true, about: 'watches one window, and Ask to Control is allowed' },
   refused: { window: 101, control: false, allows: false, about: 'the same, but Ask to Control is refused' },
@@ -125,8 +129,8 @@ function createFakeMac({ log = console.log, answerAfter = 1500 } = {}) {
     else if (m.t === 'ask' && viewer.link) setTimeout(() => answerAsk(viewer), answerAfter);
   }
 
-  function answer(res, status, type, body) {
-    res.writeHead(status, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+  function answer(res, status, type, body, headers = {}) {
+    res.writeHead(status, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), ...headers, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-store' });
     res.end(body);
   }
   const json = (res, status, body) => answer(res, status, 'application/json', JSON.stringify(body));
@@ -174,7 +178,7 @@ function createFakeMac({ log = console.log, answerAfter = 1500 } = {}) {
 
   return http.createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url, 'http://fake-mac');
-    if (pathname === '/' || pathname === '/index.html') answer(res, 200, 'text/html; charset=utf-8', fs.readFileSync(path.join(WEB, 'index.html')));
+    if (pathname === '/' || pathname === '/index.html') answer(res, 200, 'text/html; charset=utf-8', fs.readFileSync(path.join(WEB, 'index.html')), PAGE_HEADERS);
     else if (pathname === '/hello') json(res, 200, { app: 'porthole', name: HOST_NAME, version: 1 });
     else if (pathname === '/token') token(req, res, searchParams);
     else if (pathname === '/fake/room') room(req, res, searchParams);
