@@ -195,7 +195,7 @@ test('a paste that fails does not hold back what was typed after it', async () =
 
 test('the page puts every key, click and scroll behind a paste that is on its way', () => {
   const html = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'index.html'), 'utf8');
-  const input = html.slice(html.indexOf('const pointer = PC.createPointer('), html.indexOf('const clip = PC.createClipboard()'));
+  const input = html.slice(html.indexOf('function sendMouse('), html.indexOf('const clip = PC.createClipboard()'));
   assert.equal((input.match(/\bsend\(/g) || []).length, 0);
   assert.ok((input.match(/\bsendInput\(/g) || []).length >= 5);
   assert.ok(html.includes('order.now(() => send(msg, reliable))'));

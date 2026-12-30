@@ -20,13 +20,17 @@
     return m;
   }
 
-  function norm(clientX, clientY, r, videoWidth, videoHeight, clamp) {
+  function pictureIn(r, videoWidth, videoHeight) {
     const vw = videoWidth || r.width, vh = videoHeight || r.height;
     const s = Math.min(r.width / vw, r.height / vh);
-    const w = vw * s, h = vh * s;
-    if (!(w > 0 && h > 0)) return clamp ? { x: 0.5, y: 0.5 } : null;
-    const x0 = r.left + (r.width - w) / 2, y0 = r.top + (r.height - h) / 2;
-    let x = (clientX - x0) / w, y = (clientY - y0) / h;
+    const width = vw * s, height = vh * s;
+    return { left: r.left + (r.width - width) / 2, top: r.top + (r.height - height) / 2, width, height };
+  }
+
+  function norm(clientX, clientY, r, videoWidth, videoHeight, clamp) {
+    const { left, top, width, height } = pictureIn(r, videoWidth, videoHeight);
+    if (!(width > 0 && height > 0)) return clamp ? { x: 0.5, y: 0.5 } : null;
+    let x = (clientX - left) / width, y = (clientY - top) / height;
     if (clamp) return { x: Math.min(Math.max(x, 0), 1), y: Math.min(Math.max(y, 0), 1) };
     return (x < 0 || y < 0 || x > 1 || y > 1) ? null : { x, y };
   }
@@ -88,6 +92,35 @@
       },
       lost(e) { return held && e.pointerId === owner ? letGo(held, last, 0) : []; },
       release() { return letGo(held, last, 0); },
+    };
+  }
+
+  const NEAR_MARGIN = 48;
+
+  function placeDialog({ x, y, w, h, pw, ph }, picture, tab) {
+    const scale = picture.width / pw;
+    const size = Math.min(scale, tab.width / w, tab.height / h);
+    const width = Math.round(w * size), height = Math.round(h * size);
+    const near = x < pw + NEAR_MARGIN && x + w > -NEAR_MARGIN && y < ph + NEAR_MARGIN && y + h > -NEAR_MARGIN;
+    const left = picture.left + (near ? x * scale : (picture.width - width) / 2);
+    const top = picture.top + (near ? y * scale : Math.max(0, (picture.height - height) / 3));
+    const inside = (at, start, room) => Math.round(Math.min(Math.max(at, start), start + Math.max(0, room)));
+    return { left: inside(left, tab.left, tab.width - width), top: inside(top, tab.top, tab.height - height), width, height };
+  }
+
+  function createPictures(main) {
+    const order = [main];
+    const remove = (picture) => { if (order.includes(picture)) order.splice(order.indexOf(picture), 1); };
+    return {
+      order,
+      get focused() { return order[order.length - 1]; },
+      focus(picture) { remove(picture); order.push(picture); },
+      remove,
+      forKey(code, down) {
+        if (!down) return order.find(p => p.keys.has(code)) || this.focused;
+        for (const p of order) if (p !== this.focused) p.keys.delete(code);
+        return this.focused;
+      },
     };
   }
 
@@ -465,5 +498,5 @@
     return { kind, address: host, label: ROUTE_LABELS[kind], text: `${ROUTE_LABELS[kind]} (${host})` };
   }
 
-  return { addressScope, routeKind, sameIPv6Subnet, selectedRoute, ROUTE_LABELS, THUMB_TOPIC, ICON_TOPIC, LOCKED_LIST, filterWindows, pickerNotice, countLabel, statusLine, staleIds, portalTitle, streamWindow, iconRequests, isScreen, isScreenId, randomUUID, ensureRandomUUID, AUDIO_TRACK, isAudioTrack, soundLabel, CLIP_TOPIC, CLIP_MAX_BYTES, clipFits, pasteKeys, isCopyShortcut, createClipboard, createSequence, KEYS, MODIFIER_CODES, MOVE_INTERVAL, PIXELS_PER_LINE, RETRY, mods, norm, btnOf, dragButton, countClick, shouldSendMove, scrollDelta, createPointer, keyMessages, releaseKeys, retry, pickerStatus, windowLink, pickerLink, passwordInAddress, guestWindowLink, guestPickerLink, tokenPath, clientId, mayInput, askButton, guestNotice, linkRefusal, sizeLabel, reconnectDelay, RECONNECT_DELAYS, nextReconnectAttempt, STABLE_CONNECTION, createHostWatch, hostReachable, LOCKED_CONTROL, UNLOCK_MAX, UNLOCK_WORKING, UNLOCK_HINT, UNLOCK_NO_ANSWER, UNLOCK_ANSWER_MS, isLockNotice, mayUnlock, unlockTypeable, unlockMessage, unlockOutcome };
+  return { addressScope, routeKind, sameIPv6Subnet, selectedRoute, ROUTE_LABELS, THUMB_TOPIC, ICON_TOPIC, LOCKED_LIST, filterWindows, pickerNotice, countLabel, statusLine, staleIds, portalTitle, streamWindow, iconRequests, isScreen, isScreenId, randomUUID, ensureRandomUUID, AUDIO_TRACK, isAudioTrack, soundLabel, CLIP_TOPIC, CLIP_MAX_BYTES, clipFits, pasteKeys, isCopyShortcut, createClipboard, createSequence, KEYS, MODIFIER_CODES, MOVE_INTERVAL, PIXELS_PER_LINE, RETRY, mods, pictureIn, norm, placeDialog, createPictures, btnOf, dragButton, countClick, shouldSendMove, scrollDelta, createPointer, keyMessages, releaseKeys, retry, pickerStatus, windowLink, pickerLink, passwordInAddress, guestWindowLink, guestPickerLink, tokenPath, clientId, mayInput, askButton, guestNotice, linkRefusal, sizeLabel, reconnectDelay, RECONNECT_DELAYS, nextReconnectAttempt, STABLE_CONNECTION, createHostWatch, hostReachable, LOCKED_CONTROL, UNLOCK_MAX, UNLOCK_WORKING, UNLOCK_HINT, UNLOCK_NO_ANSWER, UNLOCK_ANSWER_MS, isLockNotice, mayUnlock, unlockTypeable, unlockMessage, unlockOutcome };
 });

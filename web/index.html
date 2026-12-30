@@ -81,6 +81,9 @@
   .dot.bad { background: var(--bad); }
   #stage { position: fixed; inset: 0; background: #000; display: none; }
   #stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; outline: none; touch-action: none; }
+  #dialogs { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+  #dialogs video { pointer-events: auto; border-radius: 8px; box-shadow: 0 0 0 1px rgba(0,0,0,.25), 0 10px 36px rgba(0,0,0,.45); }
+  #dialogs video.waiting { visibility: hidden; }
   #bar { position: fixed; z-index: 3; top: 8px; left: 50%; transform: translate(-50%, 0); display: flex; align-items: center; gap: 6px; max-width: calc(100% - 16px); padding: 5px 6px 5px 12px; border-radius: 12px; color: #f5f5f7; background: rgba(30,30,32,.82); backdrop-filter: blur(20px); -webkit-backdrop-filter: blur(20px); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 6px 24px rgba(0,0,0,.4); transition: opacity .25s, transform .25s; font-size: 12px; }
   #bar.hidden { opacity: 0; transform: translate(-50%, -140%); pointer-events: none; }
   #bar a { color: inherit; text-decoration: none; opacity: .75; white-space: nowrap; }
@@ -129,6 +132,7 @@
 </div>
 <div id="stage">
   <video id="video" autoplay muted playsinline tabindex="0"></video>
+  <div id="dialogs"></div>
   <div id="bar" class="hidden">
     <a id="back" href="?" title="All windows on this Mac">&#8592; Windows</a><span class="sep"></span>
     <span id="wtitle">Porthole</span>
@@ -287,6 +291,7 @@ async function connect(pw) {
 const hostWatch = PC.createHostWatch();
 function hostArrived(p) {
   if (!hostWatch.arrived(p)) return false;
+  closeDialogs();
   hostP = p;
   listError = null;
   setLink(null);
@@ -297,6 +302,7 @@ function hostArrived(p) {
 
 function hostLeft(p) {
   if (!hostWatch.left(p)) return;
+  closeDialogs();
   hostP = null;
   asking = false;
   showGuest();
@@ -323,7 +329,10 @@ function onData(payload, participant, kind, topic) {
     videoTrack = m.track; audioTrack = PC.isAudioTrack(m.audio) ? m.audio : null;
     for (const pub of hostP.trackPublications.values()) takeTrack(pub);
   }
-  else if (m.t === 'closed' && m.win === winId) overlay('closed');
+  else if (m.t === 'opened' && dialogs.has(m.win)) dialogOpened(dialogs.get(m.win), m.track);
+  else if (m.t === 'companion') dialogOffered(m);
+  else if (m.t === 'closed' && m.win === winId) { closeDialogs(); overlay('closed'); }
+  else if (m.t === 'closed' && dialogs.has(m.win)) dialogClosed(dialogs.get(m.win));
   else if (m.t === 'control') {
     const was = controlling;
     controlling = !!m.on; asking = false; showGuest();
@@ -335,7 +344,7 @@ function onData(payload, participant, kind, topic) {
   else if (m.t === 'unlock') unlockAnswered(m);
   else if (m.t === 'error') {
     if (winId && m.win === winId && !opened) overlay('failed', m.msg);
-    else if (winId) toast(m.msg, true);
+    else if (winId) { if (!m.win || m.win === winId) toast(m.msg, true); }
     else { listError = m.msg; render(); }
   }
 }
@@ -501,26 +510,75 @@ function overlay(kind, why) {
 }
 $('oretry').addEventListener('click', () => location.reload());
 
+function openMessage(win) { return { t: 'open', win, sw: screen.width, sh: screen.height, ss: devicePixelRatio }; }
+
 let openTimer;
 function openWindow(id) {
   opened = false; firstFrame = false;
   overlay('opening');
   showBar(4000);
   const host = hostP;
-  PC.retry(() => send({ t: 'open', win: id, sw: screen.width, sh: screen.height, ss: devicePixelRatio }), () => opened || hostP !== host, PC.RETRY.open.every, PC.RETRY.open.times);
+  PC.retry(() => send(openMessage(id)), () => opened || hostP !== host, PC.RETRY.open.every, PC.RETRY.open.times);
   clearTimeout(openTimer);
   openTimer = setTimeout(() => { if (!firstFrame && phase === 'opening') overlay('failed', 'No picture arrived from the host. It may be busy, asleep or locked.'); }, 20000);
 }
 
+const dialogs = new Map();
+const dialogOf = (pub) => [...dialogs.values()].find(d => d.track === pub.trackName);
+function placeDialogs() {
+  const { rect, vw, vh } = geom(video);
+  for (const d of dialogs.values()) {
+    const at = PC.placeDialog(d.offer, PC.pictureIn(rect, vw, vh), rect);
+    for (const side of ['left', 'top', 'width', 'height']) d.video.style[side] = `${at[side]}px`;
+  }
+}
+function dialogOffered(m) {
+  if (m.of !== winId) return;
+  if (!dialogs.has(m.win)) addDialog(m.win);
+  dialogs.get(m.win).offer = m;
+  placeDialogs();
+}
+function addDialog(win) {
+  const d = newPicture(win, document.createElement('video'));
+  Object.assign(d.video, { className: 'waiting', autoplay: true, muted: true, playsInline: true, tabIndex: 0 });
+  d.video.addEventListener('loadeddata', () => {
+    if (dialogs.get(win) !== d) return;
+    d.video.className = '';
+    focusOn(d);
+  });
+  takeInput(d);
+  dialogs.set(win, d);
+  $('dialogs').append(d.video);
+  PC.retry(() => send(openMessage(win)), () => d.track || dialogs.get(win) !== d, PC.RETRY.open.every, PC.RETRY.open.times)
+    .then(() => { if (!d.track) dialogClosed(d); });
+}
+function dialogOpened(d, track) {
+  if (d.track) return;
+  d.track = track;
+  for (const pub of hostP.trackPublications.values()) takeTrack(pub);
+}
+function dialogClosed(d) {
+  if (dialogs.get(d.win) !== d) return;
+  dialogs.delete(d.win);
+  const focused = pictures.focused === d;
+  if (guest) for (const code of d.keys) main.keys.add(code);
+  pictures.remove(d);
+  d.video.remove();
+  if (focused) focusPicture();
+}
+function closeDialogs() { for (const d of dialogs.values()) dialogClosed(d); }
+
 let videoTrack = null, audioTrack = null;
 function takeTrack(pub) {
-  if (pub.trackName === videoTrack || pub.trackName === audioTrack) pub.setSubscribed(true);
+  if (pub.trackName === videoTrack || pub.trackName === audioTrack || dialogOf(pub)) pub.setSubscribed(true);
 }
 function trackArrived(track, pub) {
   if (pub.trackName === videoTrack) {
     track.attach(video);
-    video.focus();
+    focusPicture();
     watchRoute(track);
+  } else if (dialogOf(pub)) {
+    track.attach(dialogOf(pub).video);
   } else if (pub.trackName === audioTrack) {
     const el = track.attach();
     el.muted = soundMuted;
@@ -586,7 +644,7 @@ $('ask').addEventListener('click', e => {
   asking = true; showGuest();
   send({ t: 'ask', win: winId });
   toast('Asked the host. You can keep watching meanwhile.');
-  video.focus();
+  focusPicture();
 });
 
 let barTimer;
@@ -619,7 +677,7 @@ $('snd').addEventListener('click', e => {
   if (room.canPlaybackAudio) { soundMuted = !soundMuted; for (const el of audioEls) el.muted = soundMuted; }
   unlockSound();
   showSound();
-  video.focus();
+  focusPicture();
 });
 
 let toastTimer;
@@ -629,61 +687,75 @@ function toast(text, sticky) {
   toastTimer = setTimeout(() => t.style.opacity = 0, sticky ? 6000 : 2500);
 }
 
-const geom = () => { const v = $('video'); return { rect: v.getBoundingClientRect(), vw: v.videoWidth, vh: v.videoHeight }; };
-function norm(e, clamp) {
-  const g = geom();
-  return PC.norm(e.clientX, e.clientY, g.rect, g.vw, g.vh, clamp);
-}
+const geom = (video) => ({ rect: video.getBoundingClientRect(), vw: video.videoWidth, vh: video.videoHeight });
 
 const order = PC.createSequence();
 const sendInput = (msg, reliable) => order.now(() => send(msg, reliable));
 const video = $('video');
-const pointer = PC.createPointer(winId, isMac);
-video.addEventListener('contextmenu', e => e.preventDefault());
+function newPicture(win, video) { return { win, video, keys: new Set(), pointer: PC.createPointer(win, isMac) }; }
+const main = newPicture(winId, video);
+const pictures = PC.createPictures(main);
+const keysTo = (picture) => guest ? winId : picture.win;
+function focusPicture() { pictures.focused.video.focus(); }
+function focusOn(picture) {
+  pictures.focus(picture);
+  pictures.order.forEach((p, i) => { if (p !== main) p.video.style.zIndex = i; });
+  focusPicture();
+}
+video.addEventListener('resize', placeDialogs);
+window.addEventListener('resize', placeDialogs);
 function sendMouse(out, e) {
   for (const o of out) sendInput(o.msg, o.reliable);
-  if (out.some(o => o.msg.kind === 'down')) video.setPointerCapture(e.pointerId);
+  if (out.some(o => o.msg.kind === 'down')) e.currentTarget.setPointerCapture(e.pointerId);
   if (out.length) e.preventDefault();
 }
-video.addEventListener('pointerdown', e => {
-  unlockSound();
-  if (!allowed()) { viewOnly(); return; }
-  if (e.button > 2) e.preventDefault();
-  const out = pointer.down(e, geom(), performance.now()); if (!out.length) return;
-  video.focus();
-  sendMouse(out, e);
-});
-video.addEventListener('pointerup', e => {
-  if (e.button > 2 && allowed()) e.preventDefault();
-  if (showing() && allowed()) sendMouse(pointer.up(e, geom()), e);
-  if (e.pointerType === 'touch') toggleBar();
-});
-function pointerLost(e) { if (showing()) sendMouse(pointer.lost(e), e); }
-video.addEventListener('pointercancel', pointerLost);
-video.addEventListener('lostpointercapture', pointerLost);
-video.addEventListener('pointermove', e => {
-  if (showing() && allowed()) sendMouse(pointer.move(e, geom(), performance.now()), e);
-});
-video.addEventListener('wheel', e => {
-  if (!allowed()) return;
-  const p = norm(e); if (!p) return;
-  const { dx, dy } = PC.scrollDelta(e);
-  sendInput({ t: 'scroll', win: winId, x: p.x, y: p.y, dx, dy });
-  e.preventDefault();
-}, { passive: false });
+function takeInput(picture) {
+  const { win, video, pointer } = picture;
+  video.addEventListener('contextmenu', e => e.preventDefault());
+  video.addEventListener('pointerdown', e => {
+    unlockSound();
+    if (!allowed()) { viewOnly(); return; }
+    if (e.button > 2) e.preventDefault();
+    const out = pointer.down(e, geom(video), performance.now()); if (!out.length) return;
+    focusOn(picture);
+    sendMouse(out, e);
+  });
+  video.addEventListener('pointerup', e => {
+    if (e.button > 2 && allowed()) e.preventDefault();
+    if (showing() && allowed()) sendMouse(pointer.up(e, geom(video)), e);
+    if (e.pointerType === 'touch') toggleBar();
+  });
+  const pointerLost = (e) => { if (showing()) sendMouse(pointer.lost(e), e); };
+  video.addEventListener('pointercancel', pointerLost);
+  video.addEventListener('lostpointercapture', pointerLost);
+  video.addEventListener('pointermove', e => {
+    if (showing() && allowed()) sendMouse(pointer.move(e, geom(video), performance.now()), e);
+  });
+  video.addEventListener('wheel', e => {
+    if (!allowed()) return;
+    const { rect, vw, vh } = geom(video);
+    const p = PC.norm(e.clientX, e.clientY, rect, vw, vh); if (!p) return;
+    const { dx, dy } = PC.scrollDelta(e);
+    sendInput({ t: 'scroll', win, x: p.x, y: p.y, dx, dy });
+    e.preventDefault();
+  }, { passive: false });
+}
+takeInput(main);
 
-const heldKeys = new Set();
 function releaseHeld() {
   if (!hostP || !opened || !live()) return;
-  for (const o of pointer.release()) sendInput(o.msg, o.reliable);
-  for (const m of PC.releaseKeys(winId, heldKeys)) sendInput(m);
+  for (const p of [main, ...dialogs.values()]) {
+    for (const o of p.pointer.release()) sendInput(o.msg, o.reliable);
+    for (const m of PC.releaseKeys(keysTo(p), p.keys)) sendInput(m);
+  }
 }
 function onKey(e, down) {
   if (!showing()) return;
   if (down) unlockSound();
   if (!allowed()) { if (down && !e.repeat && !e.metaKey && !e.ctrlKey) viewOnly(); return; }
   if (down && !guest && PC.isCopyShortcut(e, isMac)) clip.copying();
-  const r = PC.keyMessages(e, down, isMac, winId, heldKeys);
+  const p = pictures.forKey(e.code, down);
+  const r = PC.keyMessages(e, down, isMac, keysTo(p), p.keys);
   if (r.prevent) e.preventDefault();
   for (const m of r.send) sendInput(m);
 }
@@ -710,7 +782,7 @@ $('clip').addEventListener('click', e => {
   if (ok) clip.taken(text);
   showClip();
   toast(ok ? 'Copied to this computer.' : 'Copy failed.');
-  video.focus();
+  focusPicture();
 });
 function pageLeft() { releaseHeld(); clip.left(); }
 window.addEventListener('blur', pageLeft);
@@ -718,6 +790,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pageL
 window.addEventListener('paste', e => {
   if (!showing() || !allowed()) return;
   e.preventDefault();
+  const win = keysTo(pictures.focused);
   const text = e.clipboardData.getData('text');
   order.wait(async () => {
     const out = clip.paste(text, !!guest);
@@ -729,13 +802,13 @@ window.addEventListener('paste', e => {
       await new Promise(r => setTimeout(r, 150));
     }
     showClip();
-    if (out.keys) for (const m of PC.pasteKeys(winId)) send(m);
+    if (out.keys) for (const m of PC.pasteKeys(win)) send(m);
   });
 });
 
 if (PC.isScreenId(winId)) $('fit').hidden = true;
 function fitToTab() { if (showing() && allowed()) { send({ t: 'resize', win: winId, w: innerWidth, h: innerHeight }); toast('Resized the window to fit this tab.'); } }
-$('fit').addEventListener('click', e => { e.stopPropagation(); fitToTab(); video.focus(); });
+$('fit').addEventListener('click', e => { e.stopPropagation(); fitToTab(); focusPicture(); });
 
 function showPassword(msg) {
   $('notice').hidden = true;
