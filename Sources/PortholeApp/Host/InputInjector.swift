@@ -67,9 +67,11 @@ final class InputInjector {
                                    opener: { naming(WindowParents.tree([$0]), window: id, family: companions).opener(of: $0.id) })
     }
 
-    func naming(_ tree: WindowTree, owners pids: Set<pid_t>, trust: Double = MenuOwner.longestTrust) -> WindowTree {
+    func forgetMenus(except ids: Set<UInt32>) { menuOwners.keep(onScreen: ids) }
+
+    func naming(_ tree: WindowTree, owners pids: Set<pid_t>) -> WindowTree {
         var tree = tree
-        tree.nameOwners { pids.contains($0.pid) ? owner(of: $0, trust: trust) : nil }
+        tree.nameOwners { pids.contains($0.pid) ? owner(of: $0) : nil }
         return tree
     }
 
@@ -78,8 +80,8 @@ final class InputInjector {
         return naming(tree, owners: Set(family.union([window]).compactMap { windowSnapshot($0)?.pid }))
     }
 
-    private func owner(of menu: WindowSnapshot, trust: Double) -> UInt32? {
-        menuOwners.owner(of: menu, now: { ProcessInfo.processInfo.systemUptime }, trust: trust) {
+    private func owner(of menu: WindowSnapshot) -> UInt32? {
+        menuOwners.owner(of: menu, now: { ProcessInfo.processInfo.systemUptime }) {
             guard mayAsk(menu.pid) else { return nil }
             let start = ProcessInfo.processInfo.systemUptime
             defer { slowApps.asked(menu.pid, from: start, to: ProcessInfo.processInfo.systemUptime) }

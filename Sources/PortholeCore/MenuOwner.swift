@@ -15,7 +15,6 @@ public struct MenuStep: Equatable, Sendable {
 
 public enum MenuOwner {
     public static let answerTime: Double = 0.25
-    public static let longestTrust: Double = 0.3
     public static let longestPath = 48
     static let windowRoles: Set<String> = ["AXWindow", "AXSheet", "AXDrawer", "AXPopover"]
     static let menuBarRoles: Set<String> = ["AXMenuBar", "AXMenuBarItem"]
@@ -37,7 +36,6 @@ public struct MenuOwners: Equatable, Sendable {
     private struct Answer: Equatable, Sendable {
         var bounds: CGRect
         var owner: UInt32?
-        var at: Double
         var pace = GuestPace()
     }
 
@@ -45,13 +43,15 @@ public struct MenuOwners: Equatable, Sendable {
 
     public init() {}
 
-    public mutating func owner(of menu: WindowSnapshot, now: () -> Double, trust: Double = MenuOwner.longestTrust, ask: () -> UInt32?) -> UInt32? {
+    public mutating func keep(onScreen ids: Set<UInt32>) { answers = answers.filter { ids.contains($0.key) } }
+
+    public mutating func owner(of menu: WindowSnapshot, now: () -> Double, ask: () -> UInt32?) -> UInt32? {
         let start = now()
         answers = answers.filter { !$0.value.pace.mayWork(now: start) }
-        if let known = answers[menu.id], known.bounds == menu.bounds { return start - known.at <= trust ? known.owner : nil }
+        if let known = answers[menu.id], known.bounds == menu.bounds { return known.owner }
         let owner = ask()
-        var answer = Answer(bounds: menu.bounds, owner: owner, at: now())
-        answer.pace.worked(from: start, to: answer.at)
+        var answer = Answer(bounds: menu.bounds, owner: owner)
+        answer.pace.worked(from: start, to: now())
         answers[menu.id] = answer
         return owner
     }
