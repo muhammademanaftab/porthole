@@ -3,6 +3,7 @@ import ApplicationServices
 import PortholeCore
 
 struct GuestWindows {
+    var window: UInt32
     var family: () -> Set<UInt32>
     var refresh: () -> Bool
 }
@@ -16,6 +17,7 @@ final class InputInjector {
     private var slowApps = SlowApps()
     private var menuPace = GuestPace()
     private var menus: WindowTree?
+    private var menuOwners = MenuOwners()
     var guestMayPaste: (String) -> Bool = { _ in false }
     var guestRefused: (String, String) -> Void = { _, _ in }
     private var axWindows: [UInt32: AXUIElement] = [:]
@@ -32,14 +34,14 @@ final class InputInjector {
     func handle(_ m: Message, from who: String, guest: GuestWindows? = nil) {
         guard let id = m.win, let live = LiveWindow.lookup(id) else { return }
         let focus: () -> Void = { [weak self] in self?.focus(id: id, live: live) }
-        if let guest, m.t == .key || m.t == .text, !guestMayType(m, from: who, id: id, live: live, windows: guest) { return }
+        if let guest, m.t == .key || m.t == .text, !guestMayType(m, from: who, id: guest.window, live: live, windows: guest) { return }
         let target: ((CGPoint) -> GuestPointer.Target)? = guest.map { guest in
-            { Self.target(at: $0, window: id, companions: guest.family()) }
+            { [weak self] in self?.target(at: $0, window: guest.window, companions: guest.family()) ?? .elsewhere }
         }
         switch m.t {
         case .mouse: mouse(m, from: who, window: id, bounds: live.bounds, focus: focus, target: target, refresh: guest?.refresh ?? { true })
         case .scroll: scroll(m, bounds: live.bounds, target: target)
-        case .key: key(m, from: who, window: id, guest: guest != nil, focus: guest == nil ? focus : {})
+        case .key: key(m, from: who, window: guest?.window ?? id, guest: guest != nil, focus: guest == nil ? focus : {})
         case .text: text(m, focus: guest == nil ? focus : {})
         case .resize: break
         default: break
@@ -58,11 +60,32 @@ final class InputInjector {
         }
     }
 
-    private static func target(at p: CGPoint, window id: UInt32, companions: Set<UInt32>) -> GuestPointer.Target {
+    private func target(at p: CGPoint, window id: UInt32, companions: Set<UInt32>) -> GuestPointer.Target {
         let flipped = NSPoint(x: p.x, y: CGDisplayBounds(CGMainDisplayID()).height - p.y)
         let hit = NSWindow.windowNumber(at: flipped, belowWindowWithWindowNumber: 0)
         return GuestPointer.target(at: p, on: windowSnapshot(UInt32(clamping: hit)), window: id, companions: companions,
-                                   opener: { WindowParents.tree([$0]).opener(of: $0.id) })
+                                   opener: { naming(WindowParents.tree([$0]), window: id, family: companions).opener(of: $0.id) })
+    }
+
+    func naming(_ tree: WindowTree, owners pids: Set<pid_t>) -> WindowTree {
+        var tree = tree
+        tree.nameOwners { pids.contains($0.pid) ? owner(of: $0) : nil }
+        return tree
+    }
+
+    private func naming(_ tree: WindowTree, window: UInt32, family: Set<UInt32>) -> WindowTree {
+        guard tree.hasLooseMenus else { return tree }
+        return naming(tree, owners: Set(family.union([window]).compactMap { windowSnapshot($0)?.pid }))
+    }
+
+    private func owner(of menu: WindowSnapshot) -> UInt32? {
+        menuOwners.owner(of: menu, now: { ProcessInfo.processInfo.systemUptime }) {
+            guard mayAsk(menu.pid) else { return nil }
+            let start = ProcessInfo.processInfo.systemUptime
+            defer { slowApps.asked(menu.pid, from: start, to: ProcessInfo.processInfo.systemUptime) }
+            return AXWindows.menuPath(at: CGPoint(x: menu.bounds.midX, y: menu.bounds.midY), pid: menu.pid)
+                .flatMap { MenuOwner.window(of: menu, path: $0, lookup: windowSnapshot) }
+        }
     }
 
     private func guestRaise(_ focus: () -> Void, until done: () -> Bool = { true }) {
@@ -131,7 +154,7 @@ final class InputInjector {
             menus = WindowParents.tree(HostRoom.onScreenWindows().filter { $0.layer == GuestPointer.menuLayer })
             menuPace.worked(from: start, to: ProcessInfo.processInfo.systemUptime)
         }
-        return menus.map { GuestKeys.foreignMenu(in: $0, window: id, family: family) } ?? false
+        return menus.map { GuestKeys.foreignMenu(in: naming($0, window: id, family: family), window: id, family: family) } ?? false
     }
 
     private func hasKeyboard(_ id: UInt32, owner: pid_t, family: Set<UInt32>) -> Bool {
@@ -161,6 +184,7 @@ final class InputInjector {
     }
 
     private func focus(id: UInt32, live: LiveWindow) {
+        guard windowSnapshot(id)?.layer != GuestPointer.menuLayer else { return }
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
         if front == live.pid && AXWindows.focusedWindowID(pid: live.pid) == id { return }
         activate(live.pid)

@@ -311,9 +311,13 @@ final class HostRoom: NSObject, RoomDelegate {
             }
             guard let id = m.win, registry.acceptsInput(id, from: who) else { return }
             if WholeMac.isScreen(id) { screenInput(m, id, from: who); return }
-            input.handle(m, from: who, guest: guest.map { _ in
-                GuestWindows(family: { [weak self] in self?.guestFamilies.members(of: id) ?? [] }, refresh: { [weak self] in self?.refreshGuestFamily(of: id) ?? false })
-            })
+            var windows: GuestWindows?
+            if guest != nil {
+                guard let home = guestHome(of: id) else { return }
+                windows = GuestWindows(window: home, family: { [weak self] in self?.guestFamilies.members(of: home) ?? [] },
+                                       refresh: { [weak self] in self?.refreshGuestFamily(of: home) ?? false })
+            }
+            input.handle(m, from: who, guest: windows)
             sessions[id]?.noteInput()
             await warnIfLocked(who)
             if m.t == .resize {
@@ -380,6 +384,10 @@ final class HostRoom: NSObject, RoomDelegate {
 
     private func guestParent(of child: UInt32) -> UInt32? {
         tracker.parent(of: child).flatMap { guestFamilies.has(child, of: $0) ? $0 : nil }
+    }
+
+    private func guestHome(of id: UInt32) -> UInt32? {
+        windowSnapshot(id)?.layer == GuestPointer.menuLayer ? guestParent(of: id) : id
     }
 
     private func open(_ id: UInt32, by who: String, named: Bool, screen: CGSize?, prefs: StreamPrefs) async {
@@ -554,23 +562,25 @@ final class HostRoom: NSObject, RoomDelegate {
         let windows = Self.onScreenWindowsWithBundles()
         let byID = Dictionary(windows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let tree = input.naming(WindowParents.tree(windows), owners: Set((parents + tracker.records.keys).compactMap { byID[$0]?.pid }))
+        let menus = tree.separateMenus
         let familiesBefore = guestFamilies
         guestPaces = guestPaces.filter { withGuests.contains($0.key) }
         if withGuests.isEmpty { guestFamilies = GuestFamilies() } else {
-            let tree = WindowParents.tree(windows)
+            guestFamilies.set(menus: menus)
             guestFamilies.keep(parents: withGuests, onScreen: tree.ids)
             for p in withGuests { if let w = byID[p] { findGuestFamily(of: w, in: tree, appActive: w.pid == front) } }
         }
         var actions: [CompanionTracker.Action] = []
         if enabled {
-            var input: [UInt32: CompanionTracker.Parent] = [:]
+            var open: [UInt32: CompanionTracker.Parent] = [:]
             for p in parents {
-                input[p] = CompanionTracker.Parent(window: byID[p], baseline: baselines[p] ?? [], viewers: registry.viewers[p] ?? [],
+                open[p] = CompanionTracker.Parent(window: byID[p], baseline: baselines[p] ?? [], viewers: registry.viewers[p] ?? [],
                                                    appActive: byID[p].map { $0.pid == front } ?? false)
             }
             let families = guestFamilies
-            actions = tracker.update(parents: input, windows: windows, isDialog: { AXWindows.isDialog(id: $0.id, pid: $0.pid) },
-                                     offers: { who, child, parent in !GuestIdentity.isGuest(who) || families.has(child, of: parent) }) { parent, ids in
+            actions = tracker.update(parents: open, windows: windows, isDialog: { AXWindows.isDialog(id: $0.id, pid: $0.pid) },
+                                     offers: { who, child, parent in !GuestIdentity.isGuest(who) || families.has(child, of: parent) }, menus: menus) { parent, ids in
                 guard let pid = byID[parent]?.pid else { return [] }
                 return AXWindows.attachedWindowIDs(parent: parent, pid: pid).intersection(ids)
             }

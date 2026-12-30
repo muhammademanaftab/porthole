@@ -84,6 +84,34 @@ enum AXWindows {
                            identifier: try read(w, kAXIdentifierAttribute) as? String)
     }
 
+    static func menuPath(at p: CGPoint, pid: pid_t) -> [MenuStep]? {
+        let end = ProcessInfo.processInfo.systemUptime + MenuOwner.answerTime
+        func hurry(_ e: AXUIElement) -> Bool {
+            let left = end - ProcessInfo.processInfo.systemUptime
+            guard left > 0.001 else { return false }
+            return AXUIElementSetMessagingTimeout(e, Float(left)) == .success
+        }
+        let app = AXUIElementCreateApplication(pid)
+        var hit: AXUIElement?
+        guard hurry(app), AXUIElementCopyElementAtPosition(app, Float(p.x), Float(p.y), &hit) == .success else { return nil }
+        var path: [MenuStep] = []
+        while let e = hit, path.count < MenuOwner.longestPath {
+            var found: CFArray?
+            let names = [kAXRoleAttribute, kAXPositionAttribute, kAXSizeAttribute, kAXParentAttribute] as CFArray
+            guard hurry(e), AXUIElementCopyMultipleAttributeValues(e, names, [], &found) == .success, let values = found as? [CFTypeRef], values.count == 4 else { return nil }
+            let step = MenuStep(role: values[0] as? String, window: windowID(e), bounds: bounds(values[1], values[2]))
+            path.append(step)
+            hit = step.isWindow || CFGetTypeID(values[3]) != AXUIElementGetTypeID() ? nil : (values[3] as! AXUIElement)
+        }
+        return hit == nil ? path : nil
+    }
+
+    private static func bounds(_ position: CFTypeRef, _ size: CFTypeRef) -> CGRect? {
+        guard CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
+        var r = CGRect.zero
+        return AXValueGetValue(position as! AXValue, .cgPoint, &r.origin) && AXValueGetValue(size as! AXValue, .cgSize, &r.size) ? r : nil
+    }
+
     private static func addSheets(of e: AXUIElement, to attached: inout Set<UInt32>) throws {
         for c in try read(e, kAXChildrenAttribute) as? [AXUIElement] ?? [] {
             guard let role = try read(c, kAXRoleAttribute) as? String, attachedRoles.contains(role), let id = windowID(c),

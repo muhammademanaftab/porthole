@@ -26,6 +26,7 @@ public struct WindowSnapshot: Equatable, Sendable {
 public struct WindowTree: Equatable, Sendable {
     public private(set) var windows: [WindowSnapshot]
     public private(set) var parents: [UInt32: UInt32] = [:]
+    private var named: Set<UInt32> = []
 
     public init(onScreen: [WindowSnapshot], parents ask: ([UInt32]) -> [UInt32: UInt32], lookup: (UInt32) -> WindowSnapshot?) {
         windows = onScreen
@@ -57,6 +58,23 @@ public struct WindowTree: Equatable, Sendable {
             at = up
         }
         return at
+    }
+
+    private var looseMenus: [WindowSnapshot] { windows.filter { GuestPointer.isMenu($0) && parents[$0.id] == nil } }
+
+    public var hasLooseMenus: Bool { !looseMenus.isEmpty }
+
+    public mutating func nameOwners(_ owner: (WindowSnapshot) -> UInt32?) {
+        for menu in looseMenus {
+            guard let owner = owner(menu) else { continue }
+            parents[menu.id] = owner
+            named.insert(menu.id)
+        }
+    }
+
+    public var separateMenus: [UInt32: UInt32] {
+        let separate = named.reduce(into: named) { $0.formUnion(under($1)) }
+        return windows.filter { GuestPointer.isMenu($0) && separate.contains($0.id) }.reduce(into: [:]) { $0[$1.id] = opener(of: $1.id) }
     }
 }
 
@@ -213,13 +231,19 @@ public enum GuestFamily {
 
 public struct GuestFamilies: Equatable, Sendable {
     private var members: [UInt32: Set<UInt32>] = [:]
+    private var menus: [UInt32: UInt32] = [:]
     private var judged: [UInt32: Set<UInt32>] = [:]
 
     public init() {}
 
     public func members(of parent: UInt32) -> Set<UInt32> { members[parent] ?? [] }
 
-    public func has(_ child: UInt32, of parent: UInt32) -> Bool { members(of: parent).contains(child) }
+    public func has(_ child: UInt32, of parent: UInt32) -> Bool {
+        let window = menus[child] ?? child
+        return members(of: parent).contains(window) || (window != child && window == parent)
+    }
+
+    public mutating func set(menus owners: [UInt32: UInt32]) { menus = owners }
 
     public mutating func set(_ children: Set<UInt32>, of parent: UInt32, judged ids: Set<UInt32> = []) {
         members[parent] = children
@@ -241,6 +265,7 @@ public struct CompanionTracker: Sendable {
         public var parentBounds: CGRect
         public var told: Set<String>
         public var declined: Set<String>
+        public var isMenu = false
     }
 
     public struct Parent: Sendable {
@@ -270,6 +295,10 @@ public struct CompanionTracker: Sendable {
     public init() {}
 
     public func parent(of child: UInt32) -> UInt32? { records[child]?.parent }
+
+    private func home(of window: UInt32, in parents: Set<UInt32>) -> UInt32? {
+        parents.contains(window) ? window : records[window]?.parent ?? attached[window]
+    }
 
     public func mayOpen(_ child: UInt32, by who: String, parentViewers: Set<String>) -> Bool {
         records[child]?.told.contains(who) == true && parentViewers.contains(who)
@@ -301,13 +330,14 @@ public struct CompanionTracker: Sendable {
     public mutating func update(parents: [UInt32: Parent], windows: [WindowSnapshot],
                                 isDialog: (WindowSnapshot) -> Bool = { _ in false },
                                 offers: (_ who: String, _ child: UInt32, _ parent: UInt32) -> Bool = { _, _, _ in true },
+                                menus: [UInt32: UInt32] = [:],
                                 attachedTo: (UInt32, [UInt32]) -> Set<UInt32>) -> [Action] {
         var actions: [Action] = []
         let byID = Dictionary(windows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let parentIDs = Set(parents.keys)
         var claimed: [UInt32: (WindowSnapshot, UInt32)] = [:]
         for (id, r) in records {
-            if parents[r.parent]?.window != nil, let w = byID[id] { claimed[id] = (w, r.parent) }
+            if !r.isMenu, parents[r.parent]?.window != nil, let w = byID[id] { claimed[id] = (w, r.parent) }
         }
         let excluded = parentIDs.union(attached.keys).union(claimed.keys)
         var found: [UInt32: [WindowSnapshot]] = [:]
@@ -324,16 +354,19 @@ public struct CompanionTracker: Sendable {
             for c in found[pid] ?? [] where attached[c.id] == nil && claimed[c.id] == nil { claimed[c.id] = (c, pid) }
         }
         attached = attached.filter { byID[$0.key] != nil }
+        for (menu, owner) in menus {
+            if let w = byID[menu], let home = home(of: owner, in: parentIDs), parents[home]?.window != nil { claimed[menu] = (w, home) }
+        }
         for id in records.keys.sorted() where claimed[id] == nil {
             let parentLeft = parents[records[id]?.parent ?? 0] == nil
             misses[id, default: 0] += 1
-            if parentLeft || misses[id, default: 0] >= Self.missesBeforeGone, let a = retire(id) { actions.append(a) }
+            if parentLeft || records[id]?.isMenu == true || misses[id, default: 0] >= Self.missesBeforeGone, let a = retire(id) { actions.append(a) }
         }
         for (id, (c, pid)) in claimed.sorted(by: { $0.key < $1.key }) {
             guard let p = parents[pid], let pw = p.window else { continue }
             misses[id] = nil
             retired.removeAll { $0 == id }
-            var r = records[id] ?? Record(parent: pid, bounds: c.bounds, parentBounds: pw.bounds, told: [], declined: [])
+            var r = records[id] ?? Record(parent: pid, bounds: c.bounds, parentBounds: pw.bounds, told: [], declined: [], isMenu: menus[id] != nil)
             let moved = r.bounds != c.bounds || r.parentBounds != pw.bounds
             r.bounds = c.bounds
             r.parentBounds = pw.bounds
