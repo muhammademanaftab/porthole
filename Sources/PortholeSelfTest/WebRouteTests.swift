@@ -53,6 +53,13 @@ func webRouteTests() {
         check("http: \(path) serves index.html as UTF-8 HTML",
               r.status == "200 OK" && r.contentType == "text/html; charset=utf-8" && text(r.body) == "<html>idx</html>")
     }
+    let page = routes.respond(to: request("/")).head
+    check("http: the page may not be framed, loads nothing from elsewhere and names itself only to this address",
+          page.contains("\r\nContent-Security-Policy: \(WebRoutes.contentPolicy)\r\n") && page.contains("\r\nReferrer-Policy: same-origin\r\n")
+          && WebRoutes.contentPolicy.hasPrefix("default-src 'none'; ") && WebRoutes.contentPolicy.hasSuffix("; frame-ancestors 'none'"))
+    check("http: the page may open the LiveKit WebSocket, which is on another port", WebRoutes.contentPolicy.contains("; connect-src 'self' ws: http:; "))
+    check("http: scripts and answers carry no page policy", !routes.respond(to: request("/app.js")).head.contains("Content-Security-Policy")
+          && !routes.respond(to: request("/token?pw=pw-123")).head.contains("Content-Security-Policy"))
     let missingIndex = bare.respond(to: request("/"))
     check("http: / without a web root is a 500", missingIndex.status == "500 Internal Server Error" && text(missingIndex.body) == "web viewer missing")
     expect("http: static file without a web root is a 404", bare.respond(to: request("/app.js")).status, "404 Not Found")

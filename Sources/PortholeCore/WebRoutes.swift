@@ -19,7 +19,7 @@ public struct HTTPResponse {
     public var head: String {
         var h = "HTTP/1.1 \(status)\r\nContent-Type: \(contentType)\r\nContent-Length: \(body.count)\r\n"
         for (name, value) in headers { h += "\(name): \(value)\r\n" }
-        return h + "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+        return h + "X-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
     }
 
     public var serialized: Data {
@@ -52,6 +52,8 @@ public struct WebRoutes {
     public var passwordThrottle: PasswordThrottle?
     public static let viewerTokenTTL: TimeInterval = 600
 
+    public static let contentPolicy = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'self' ws: http:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    static let pageHeaders = [("Content-Security-Policy", contentPolicy), ("Referrer-Policy", "same-origin")]
     public static let servedExtensions = [".js", ".css", ".png", ".webmanifest"]
     static let mutatingPaths: Set<String> = ["/pair", "/pair/start", "/pair/finish", "/pair/request", "/local/paircode", "/local/unpair", "/local/share", "/local/unshare"]
 
@@ -99,7 +101,7 @@ public struct WebRoutes {
             guard let root = webRoot, let html = try? Data(contentsOf: root.appendingPathComponent("index.html")) else {
                 return HTTPResponse("500 Internal Server Error", "text/plain", "web viewer missing")
             }
-            return HTTPResponse("200 OK", "text/html; charset=utf-8", html)
+            return HTTPResponse("200 OK", "text/html; charset=utf-8", html, headers: Self.pageHeaders)
         case "/token":
             if let share = query["share"] { return guestToken(share, hostHeader: hostHeader) }
             let triesPassword = !(query["pw"] ?? "").isEmpty
