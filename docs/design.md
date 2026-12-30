@@ -16,7 +16,7 @@ One Swift package, built with `swift build`:
 | `PortholeSelfTest` | The test runner (`scripts/test.sh`). |
 | `PortholeProbe` | A headless viewer for manual end-to-end checks. |
 
-`web/` holds the browser viewer: `index.html`, `porthole-core.js` (logic shared with its tests) and the LiveKit browser client.
+`web/` holds the browser viewer: `index.html`, `porthole-core.js` (logic shared with its tests) and the LiveKit browser client. `web/dev` is a fake Mac for trying the page on any computer; it is not in the app.
 
 ## Host
 
