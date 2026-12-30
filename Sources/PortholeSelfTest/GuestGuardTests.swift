@@ -483,6 +483,7 @@ private func menuOwnersTests() {
     expect("menu owners: a slow yes is trusted for a moment", ask(menu, takes: 0, answer: 20), 10)
     clock += 0.2
     check("menu owners: after that it counts as a no until the app may be asked again", ask(menu, takes: 0, answer: 20) == nil && asked == 3)
+    check("menu owners: but its picture stays until then", owners.owner(of: menu, now: { clock }, trust: .infinity) { asked += 1; return nil } == 10 && asked == 3)
     clock += 1
     var moved = menu
     moved.bounds.size.height = 200

@@ -562,7 +562,7 @@ final class HostRoom: NSObject, RoomDelegate {
         let windows = Self.onScreenWindowsWithBundles()
         let byID = Dictionary(windows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        let tree = input.naming(WindowParents.tree(windows), owners: Set((parents + tracker.records.keys).compactMap { byID[$0]?.pid }))
+        let tree = input.naming(WindowParents.tree(windows), owners: Set((parents + tracker.records.keys).compactMap { byID[$0]?.pid }), trust: .infinity)
         let menus = tree.separateMenus
         let familiesBefore = guestFamilies
         guestPaces = guestPaces.filter { withGuests.contains($0.key) }

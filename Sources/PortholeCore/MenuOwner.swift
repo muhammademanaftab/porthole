@@ -45,10 +45,10 @@ public struct MenuOwners: Equatable, Sendable {
 
     public init() {}
 
-    public mutating func owner(of menu: WindowSnapshot, now: () -> Double, ask: () -> UInt32?) -> UInt32? {
+    public mutating func owner(of menu: WindowSnapshot, now: () -> Double, trust: Double = MenuOwner.longestTrust, ask: () -> UInt32?) -> UInt32? {
         let start = now()
         answers = answers.filter { !$0.value.pace.mayWork(now: start) }
-        if let known = answers[menu.id], known.bounds == menu.bounds { return start - known.at <= MenuOwner.longestTrust ? known.owner : nil }
+        if let known = answers[menu.id], known.bounds == menu.bounds { return start - known.at <= trust ? known.owner : nil }
         let owner = ask()
         var answer = Answer(bounds: menu.bounds, owner: owner, at: now())
         answer.pace.worked(from: start, to: answer.at)
