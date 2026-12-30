@@ -33,7 +33,7 @@ The app starts in the menu bar (`LSUIElement`). While the Mac is shared it has a
 ## Viewer
 
 - **Finding hosts.** Bonjour (`_porthole._tcp`) on the local network, and `tailscale status` across networks. For a paired host the viewer tries the same-network address first and falls back to the saved or Tailscale address. Names are looked up first, and every address found has to prove itself (see Trust). Addresses that a router forwards are not supported.
-- **Portals.** Each opened window is an `NSWindow` showing the video track. Local events become input messages. Dialogs and panels of the shared app open as their own small portals.
+- **Portals.** Each opened window is an `NSWindow` showing the video track. Local events become input messages. Dialogs and panels of the shared app open as their own small portals. A browser shows them as separate pictures over the window's picture.
 - **Reconnecting.** A lost connection is retried with a growing delay, and open portals come back by themselves.
 
 ## Trust
