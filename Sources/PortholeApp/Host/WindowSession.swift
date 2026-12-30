@@ -120,7 +120,7 @@ final class WindowSession: NSObject, SCStreamOutput, SCStreamDelegate, TrackDele
         c.pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
         c.showsCursor = false
         c.ignoreShadowsSingleWindow = true
-        if #available(macOS 14.2, *) { c.includeChildWindows = true }
+        if #available(macOS 14.2, *) { c.includeChildWindows = windowSnapshot(windowID).map(GuestPointer.isMenu) != true }
         return c
     }
 
