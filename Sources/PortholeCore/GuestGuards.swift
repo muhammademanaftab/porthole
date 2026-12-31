@@ -145,9 +145,10 @@ public struct SlowApps: Equatable, Sendable {
     public func mayAsk(_ pid: Int32, now: Double) -> Bool { paces[pid]?.mayWork(now: now) ?? true }
 
     public mutating func asked(_ pid: Int32, from start: Double, to end: Double) {
-        paces = paces.filter { !$0.value.mayWork(now: end) }
-        guard end - start > Self.slowAnswer else { return }
-        paces[pid, default: GuestPace()].worked(from: start, to: end)
+        guard end - start > Self.slowAnswer else { paces[pid] = nil; return }
+        var pace = GuestPace()
+        if paces[pid] != nil { pace.worked(from: start, to: end) }
+        paces[pid] = pace
     }
 }
 
