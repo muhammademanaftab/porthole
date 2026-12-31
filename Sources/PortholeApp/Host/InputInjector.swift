@@ -107,7 +107,10 @@ final class InputInjector {
             Log.debug("input: dropped a guest's typing because a menu that isn't window \(id)'s is open")
             return false
         }
-        guard mayAsk(live.pid) else { return false }
+        guard mayAsk(live.pid) else {
+            Log.debug("input: dropped a guest's typing because the app of window \(id) answers too slowly")
+            return false
+        }
         _ = windows.refresh()
         if hasKeyboard(id, owner: live.pid, family: windows.family()) { return true }
         guestRaise { activate(live.pid) }

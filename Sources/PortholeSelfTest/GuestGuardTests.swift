@@ -260,11 +260,15 @@ private func guestPaceTests() {
     var apps = SlowApps()
     apps.asked(7, from: 100, to: 100.2)
     check("slow apps: one that answers in time is asked again at once", apps.mayAsk(7, now: 100.2))
+    apps.asked(7, from: 199, to: 199.5)
+    check("slow apps: one slow answer is forgiven", apps.mayAsk(7, now: 199.5))
     apps.asked(7, from: 200, to: 200.5)
-    check("slow apps: one that hangs is left alone for ten times as long", !apps.mayAsk(7, now: 205.4) && apps.mayAsk(7, now: 205.6))
+    check("slow apps: one that is slow twice in a row is left alone for ten times as long", !apps.mayAsk(7, now: 205.4) && apps.mayAsk(7, now: 205.6))
     check("slow apps: other apps are still asked", apps.mayAsk(8, now: 201))
-    apps.asked(8, from: 206, to: 206.01)
-    expect("slow apps: an app that answers again is forgotten", apps, SlowApps())
+    apps.asked(7, from: 206, to: 206.5)
+    check("slow apps: one that is still slow after the pause is left alone again", !apps.mayAsk(7, now: 207))
+    apps.asked(7, from: 212, to: 212.01)
+    expect("slow apps: an app that answers in time is forgotten", apps, SlowApps())
 }
 
 private func guestModifierTests() {
