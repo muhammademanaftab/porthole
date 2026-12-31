@@ -14,10 +14,10 @@ function pagePart(name, page) {
 test('a window page keeps asking for the list until it comes, because the host may not know the viewer yet', () => {
   for (const winId of [101, null]) {
     const asked = [];
-    const page = { winId, hostWatch: core.createHostWatch(), hostP: null, listError: 'old', setLink() {}, send: (m) => asked.push(m.t),
+    const page = { winId, hostWatch: core.createHostWatch(), hostP: null, listError: 'old', setLink() {}, closeDialogs: () => asked.push('no dialogs'), send: (m) => asked.push(m.t),
       openWindow: () => asked.push('open'), requestList: () => asked.push('list until answered') };
     assert.equal(pagePart('hostArrived', page)({ identity: 'host', sid: 'PA_1' }), true);
-    assert.deepEqual(asked, winId ? ['open', 'list until answered'] : ['list until answered']);
+    assert.deepEqual(asked, ['no dialogs', ...(winId ? ['open'] : []), 'list until answered']);
   }
 });
 
@@ -97,7 +97,7 @@ const pasteInto = (page, text) => new Function('page', `with (page) { return (${
 
 test('holding Ctrl+V sends the text once and pastes every time', async () => {
   const sent = [], keys = [];
-  const page = { showing: () => true, allowed: () => true, clip: core.createClipboard(), guest: null, PC: core, winId: 101, order: core.createSequence(), toast() {}, showClip() {},
+  const page = { showing: () => true, allowed: () => true, clip: core.createClipboard(), guest: null, PC: core, pictures: { focused: { win: 101 } }, keysTo: (p) => p.win, order: core.createSequence(), toast() {}, showClip() {},
     setTimeout: (f) => f(), send: (m) => keys.push(m), room: { localParticipant: { sendText: async (t) => { sent.push(t); } } } };
   for (let i = 0; i < 3; i++) pasteInto(page, 'hello');
   await new Promise(setImmediate);
@@ -108,7 +108,7 @@ test('holding Ctrl+V sends the text once and pastes every time', async () => {
 test('a paste that is too big says so, others do not', async () => {
   for (const [text, guest, told] of [['é'.repeat(600000), null, true], ['é'.repeat(600000), {}, true], ['short', null, false], ['', null, false], ['', {}, false]]) {
     const toasts = [];
-    const page = { showing: () => true, allowed: () => true, clip: core.createClipboard(), guest, PC: core, winId: 101, order: core.createSequence(), toast: (t) => toasts.push(t),
+    const page = { showing: () => true, allowed: () => true, clip: core.createClipboard(), guest, PC: core, pictures: { focused: { win: 101 } }, keysTo: (p) => p.win, order: core.createSequence(), toast: (t) => toasts.push(t),
       showClip() {}, setTimeout: (f) => f(), send() {}, room: { localParticipant: { sendText: async () => {} } } };
     pasteInto(page, text);
     await new Promise(setImmediate);
@@ -119,10 +119,10 @@ test('a paste that is too big says so, others do not', async () => {
 
 test('Back and Forward on the black bar beside the picture do not leave the page', () => {
   for (const kind of ['pointerdown', 'pointerup']) {
-    const source = html.match(new RegExp(`^video\\.addEventListener\\('${kind}', (e => \\{[\\s\\S]*?^\\})\\);$`, 'm'))[1];
+    const source = html.match(new RegExp(`^  video\\.addEventListener\\('${kind}', (e => \\{[\\s\\S]*?^  \\})\\);$`, 'm'))[1];
     for (const [button, mayInput, kept] of [[3, true, true], [4, true, true], [0, true, false], [3, false, false]]) {
       let prevented = false;
-      const page = { unlockSound() {}, viewOnly() {}, showing: () => true, allowed: () => mayInput, geom() {}, sendMouse() {}, pointer: { down: () => [], up: () => [] }, performance };
+      const page = { unlockSound() {}, viewOnly() {}, showing: () => true, allowed: () => mayInput, video: null, geom() {}, sendMouse() {}, pointer: { down: () => [], up: () => [] }, performance };
       new Function('page', `with (page) { return (${source}); }`)(page)({ button, preventDefault: () => { prevented = true; } });
       assert.equal(prevented, kept, `${kind} of button ${button}`);
     }

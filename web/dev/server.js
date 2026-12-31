@@ -19,11 +19,19 @@ const madeUpWindows = () => [
   { id: 101, app: 'TextEdit', title: 'Shopping List', w: 900, h: 620 },
   { id: 102, app: 'Safari', title: 'Train times', w: 1280, h: 800 },
   { id: 103, app: 'Terminal', title: '', w: 720, h: 460 },
-];
+].map(w => ({ ...w, buttons: [{ label: 'Open a dialog', does: 'dialog', x: 24, y: 124, w: 150, h: 32 }] }));
+
+const DIALOG = { app: 'Dialog', title: '', text: 'This dialog is not attached to the window.', w: 420, h: 220,
+  buttons: [{ label: 'Cancel', does: 'close', x: 200, y: 170, w: 90, h: 30 }, { label: 'Open', does: 'close', x: 306, y: 170, w: 90, h: 30 }] };
+const MENU = { app: 'Menu', title: '', menu: true, w: 180, h: 68,
+  buttons: [{ label: 'Open a dialog', does: 'dialog', x: 4, y: 6, w: 172, h: 28 }, { label: 'Do nothing', does: 'close', x: 4, y: 34, w: 172, h: 28 }] };
+const ESCAPE = 53, RETURN = 36, RIGHT_BUTTON = 1;
 
 function createFakeMac({ log = console.log, answerAfter = 1500 } = {}) {
   const windows = new Map(madeUpWindows().map(w => [w.id, w]));
+  const companions = new Map();
   const viewers = new Map();
+  let nextCompanion = 201;
 
   const covers = (viewer, id) => !viewer.link || !viewer.link.window || viewer.link.window === id;
   const tell = (viewer, line) => { if (viewer.stream) viewer.stream.write(JSON.stringify(line) + '\n'); };
@@ -37,18 +45,59 @@ function createFakeMac({ log = console.log, answerAfter = 1500 } = {}) {
     return token;
   }
 
+  function offer(viewer, { window, of, x, y }) {
+    const { w: pw, h: ph } = windows.get(of);
+    if (viewer.open.has(of)) say(viewer, { t: 'companion', win: window.id, of, x, y, w: window.w, h: window.h, pw, ph });
+  }
+
+  function openCompanion(kind, of, at) {
+    const window = { ...kind, id: nextCompanion++ };
+    const { w, h } = windows.get(of);
+    const c = { window, of, x: at ? at.x : (w - window.w) / 2, y: at ? at.y : (h - window.h) / 3 };
+    companions.set(window.id, c);
+    for (const v of viewers.values()) offer(v, c);
+  }
+
+  function closeCompanion({ window }) {
+    companions.delete(window.id);
+    for (const v of viewers.values()) {
+      if (v.open.delete(window.id)) tell(v, { kind: 'untrack', window });
+      say(v, { t: 'closed', win: window.id });
+    }
+  }
+
+  function press(m) {
+    const c = companions.get(m.win);
+    const { id, w, h, buttons } = c ? c.window : windows.get(m.win);
+    const x = m.x * w, y = m.y * h;
+    for (const other of [...companions.values()]) if (other.window.menu && other !== c) closeCompanion(other);
+    if (m.btn === RIGHT_BUTTON && !c) return openCompanion(MENU, id, { x, y });
+    const button = buttons.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
+    if (!button) return;
+    if (c) closeCompanion(c);
+    if (button.does === 'dialog') openCompanion(DIALOG, c ? c.of : id);
+  }
+
+  function pressKey(m) {
+    const c = companions.get(m.win) || [...companions.values()].filter(x => x.of === m.win).pop();
+    if (c && (m.code === ESCAPE || m.code === RETURN)) closeCompanion(c);
+  }
+
   function open(viewer, id) {
-    if (!covers(viewer, id)) return refuse(viewer, id, "This link doesn't share that window.");
-    const w = windows.get(id);
+    const c = companions.get(id);
+    if (c ? !viewer.open.has(c.of) : !covers(viewer, id)) return refuse(viewer, id, "This link doesn't share that window.");
+    const w = c ? c.window : windows.get(id);
     if (!w) return refuse(viewer, id, "That window can't be shared.");
     if (!viewer.open.has(id)) tell(viewer, { kind: 'track', window: w });
     viewer.open.add(id);
     say(viewer, { t: 'opened', win: id, track: `win-${id}`, w: w.w, h: w.h });
+    for (const mine of companions.values()) if (mine.of === id) offer(viewer, mine);
   }
 
   function resize(id, w, h) {
     Object.assign(windows.get(id), { w: Math.max(200, Math.round(w)), h: Math.max(150, Math.round(h)) });
     for (const v of viewers.values()) if (v.open.has(id)) tell(v, { kind: 'size', window: windows.get(id) });
+    for (const c of companions.values()) if (c.of === id) for (const v of viewers.values()) offer(v, c);
   }
 
   function answerAsk(viewer) {
@@ -59,13 +108,16 @@ function createFakeMac({ log = console.log, answerAfter = 1500 } = {}) {
   function input(viewer, m) {
     const accepted = viewer.controlling && viewer.open.has(m.win);
     log(`${viewer.name} ${accepted ? '' : 'refused '}${m.t} ${JSON.stringify({ ...m, t: undefined })}`);
-    if (accepted && m.t === 'resize') resize(m.win, m.w, m.h);
+    if (!accepted) return;
+    if (m.t === 'resize' && windows.has(m.win)) resize(m.win, m.w, m.h);
+    if (m.t === 'mouse' && m.kind === 'down') press(m);
+    if (m.t === 'key' && m.down) pressKey(m);
   }
 
   function receive(viewer, m) {
     if (INPUT.has(m.t)) return input(viewer, m);
     const visible = [...windows.values()].filter(w => covers(viewer, w.id));
-    if (m.t === 'list') say(viewer, { t: 'windows', list: visible });
+    if (m.t === 'list') say(viewer, { t: 'windows', list: visible.map(({ id, app, title, w, h }) => ({ id, app, title, w, h })) });
     else if (m.t === 'open') open(viewer, m.win);
     else if (m.t === 'close') viewer.open.delete(m.win);
     else if (m.t === 'thumb') for (const window of visible) tell(viewer, { kind: 'image', topic: 'porthole-thumb', window });

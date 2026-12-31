@@ -77,7 +77,7 @@ With ad hoc signing macOS asks for Screen Recording and Accessibility again afte
 
 The browser viewer can be tried on any computer. Both ways below need no `npm install`, and neither do the web tests.
 
-- **The fake Mac:** `node web/dev/server.js` prints an address, a password and a few share links. It shows made-up windows with a moving picture, prints every input message it gets and answers **Ask to Control**. Stop it with Ctrl+C and start it again to see the page reconnect. It listens only on your own computer. Keep to five tabs: a browser holds no more than six connections to it at a time.
+- **The fake Mac:** `node web/dev/server.js` prints an address, a password and a few share links. It shows made-up windows with a moving picture, a dialog and a small menu-like window that opens with a right click, prints every input message it gets and answers **Ask to Control**. Stop it with Ctrl+C and start it again to see the page reconnect. It listens only on your own computer. Keep to five tabs: a browser holds no more than six connections to it at a time.
 - **Pages without a connection:** `python3 -m http.server 8000 --directory web` serves the plain files, so every connection fails:
 
   | Address | What you see |

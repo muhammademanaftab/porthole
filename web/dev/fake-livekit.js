@@ -16,6 +16,25 @@ window.LivekitClient = (() => {
 
   const hue = (w) => (w.id * 67) % 360;
 
+  function paintButtons(ctx, w) {
+    ctx.font = '14px system-ui';
+    for (const b of w.buttons) {
+      ctx.fillStyle = w.menu ? '#ececf0' : '#fff';
+      ctx.fillRect(b.x, b.y, b.w, b.h);
+      ctx.fillStyle = '#1d1d1f';
+      ctx.fillText(b.label, b.x + 12, b.y + b.h / 2 + 5);
+    }
+  }
+
+  function paintDialog(ctx, w, input) {
+    ctx.fillStyle = '#ececf0';
+    ctx.fillRect(0, 0, w.w, w.h);
+    paintButtons(ctx, w);
+    if (w.menu) return;
+    ctx.fillText(w.text, 24, 48);
+    ctx.fillText(input.text || 'Type here, or press Return or Esc to close it.', 24, 76);
+  }
+
   function paintWindow(ctx, w, input, now) {
     ctx.fillStyle = `hsl(${hue(w)} 45% 94%)`;
     ctx.fillRect(0, 0, w.w, w.h);
@@ -32,7 +51,8 @@ window.LivekitClient = (() => {
     ctx.fillText(w.title || w.app, 90, 23);
     ctx.font = '15px system-ui';
     ctx.fillText(`${w.app}, ${w.w} by ${w.h}, ${new Date(now).toLocaleTimeString()}`, 24, 72);
-    ctx.fillText(input.text || 'Type or click in this window.', 24, 100);
+    ctx.fillText(input.text || 'Type or click in this window. Right-click for a menu.', 24, 100);
+    paintButtons(ctx, w);
     ctx.fillStyle = `hsl(${hue(w)} 70% 50%)`;
     ctx.beginPath();
     ctx.arc(w.w / 2 + Math.cos(now / 700) * w.w / 4, w.h * 0.65, 24, 0, 2 * Math.PI);
@@ -77,7 +97,7 @@ window.LivekitClient = (() => {
         const canvas = canvasOf(window.w, window.h);
         const paint = () => {
           if (canvas.width !== window.w || canvas.height !== window.h) Object.assign(canvas, { width: window.w, height: window.h });
-          paintWindow(canvas.getContext('2d'), window, input, Date.now());
+          (window.text || window.menu ? paintDialog : paintWindow)(canvas.getContext('2d'), window, input, Date.now());
         };
         paint();
         timer = setInterval(paint, 33);
@@ -160,6 +180,12 @@ window.LivekitClient = (() => {
         this.windows.set(window.id, shown);
         this.host.trackPublications.set(shown.publication.trackName, shown.publication);
         this.emit(RoomEvent.TrackPublished, shown.publication, this.host);
+      } else if (kind === 'untrack') {
+        const shown = this.windows.get(window.id);
+        this.windows.delete(window.id);
+        this.host.trackPublications.delete(shown.publication.trackName);
+        shown.end();
+        this.emit(RoomEvent.TrackUnpublished, shown.publication, this.host);
       } else if (kind === 'size') this.windows.get(window.id).sized(window);
       else if (kind === 'image') {
         const image = await (topic === 'porthole-icon' ? paintIcon : paintThumb)(window);

@@ -186,3 +186,48 @@ test('nothing from the dev folder goes into the app, and it needs no packages', 
     }
   }
 });
+
+test('a dialog that is not attached to the window is offered to everyone who has the window open', async (t) => {
+  const { base } = await fakeMac(t);
+  const owner = await join(base, { pw: PASSWORD });
+  const guest = await join(base, { share: 'view-only' });
+  owner.send({ t: 'open', win: 101 });
+  await until(() => owner.got.length === 1);
+  const { w, h } = owner.got[0];
+  const press = (win, x, y, btn = 0) => owner.send({ t: 'mouse', win, kind: 'down', btn, x, y });
+  press(101, 60 / w, 140 / h);
+  await until(() => owner.got.length === 2);
+  const dialog = owner.got[1];
+  assert.deepEqual([dialog.t, dialog.of, dialog.pw, dialog.ph], ['companion', 101, w, h]);
+  guest.send({ t: 'open', win: dialog.win });
+  await until(() => guest.got.length === 1);
+  assert.equal(guest.got[0].t, 'error');
+  guest.send({ t: 'open', win: 101 });
+  await until(() => guest.got.some(m => m.t === 'companion'));
+  for (const viewer of [owner, guest]) {
+    viewer.send({ t: 'open', win: dialog.win });
+    await until(() => viewer.tracks.includes(`win-${dialog.win}`));
+  }
+  guest.send({ t: 'key', win: dialog.win, code: 53, down: true });
+  owner.send({ t: 'resize', win: 101, w: 1000, h: 700 });
+  await until(() => owner.got.filter(m => m.t === 'companion').length === 2);
+  assert.equal(owner.got.at(-1).pw, 1000);
+  owner.send({ t: 'key', win: dialog.win, code: 53, down: true });
+  await until(() => guest.got.some(m => m.t === 'closed' && m.win === dialog.win));
+});
+
+test('a right click opens a small menu at the mouse, and a click elsewhere closes it', async (t) => {
+  const { base } = await fakeMac(t);
+  const { got, send } = await join(base, { pw: PASSWORD });
+  send({ t: 'open', win: 101 });
+  await until(() => got.length === 1);
+  const { w, h } = got[0];
+  send({ t: 'mouse', win: 101, kind: 'down', btn: core.btnOf({ button: 2 }), x: 0.5, y: 0.5 });
+  await until(() => got.length === 2);
+  const menu = got[1];
+  assert.deepEqual([menu.t, menu.x, menu.y], ['companion', w / 2, h / 2]);
+  assert.ok(menu.w < 250);
+  send({ t: 'mouse', win: 101, kind: 'down', btn: 0, x: 0.9, y: 0.9 });
+  await until(() => got.length === 3);
+  assert.deepEqual([got[2].t, got[2].win], ['closed', menu.win]);
+});
