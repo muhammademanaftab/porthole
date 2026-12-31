@@ -15,6 +15,9 @@ func guestGuardTests() {
     guestPasteTests()
     guestRequestLimitTests()
     guestMenuTests()
+    menuOwnerTests()
+    looseMenuTests()
+    menuOwnersTests()
 }
 
 private func injectedTextTests() {
@@ -404,4 +407,88 @@ private func guestMenuTests() {
     check("guest menus: a foreign menu counts while the window's own is open too", foreign([menu(30), menu(40, pid: 200), window(10)], parents: [30: 10]))
     check("guest menus: a tiny window at that height isn't a menu", !foreign([menu(30, pid: 200, size: 23), window(10)]) && foreign([menu(30, pid: 200, size: 24), window(10)]))
     check("guest menus: nor is a window at another height", !foreign([window(30, pid: 200, layer: 25), window(31, pid: 200, layer: 3), window(10)]))
+}
+
+private func menuOwnerTests() {
+    let layer = GuestPointer.menuLayer
+    let place = CGRect(x: 500, y: 300, width: 220, height: 400)
+    let menu = WindowSnapshot(id: 30, pid: 100, owner: "TextEdit", layer: layer, bounds: place)
+    let known = [WindowSnapshot(id: 10, pid: 100, owner: "TextEdit", layer: 0, bounds: CGRect(x: 200, y: 100, width: 800, height: 600)),
+                 WindowSnapshot(id: 20, pid: 200, owner: "Mail", layer: 0, bounds: .zero), menu]
+    func owner(_ path: [MenuStep]) -> UInt32? { MenuOwner.window(of: menu, path: path, lookup: { id in known.first { $0.id == id } }) }
+    let item = MenuStep(role: "AXMenuItem"), list = MenuStep(role: "AXMenu", bounds: place)
+    let text = MenuStep(role: "AXTextArea"), shared = MenuStep(role: "AXWindow", window: 10)
+    expect("menu owner: a right-click menu is its window's", owner([item, list, text, shared]), 10)
+    expect("menu owner: also when the answer starts at the menu itself", owner([list, text, shared]), 10)
+    expect("menu owner: a submenu is the window of the menu it came from",
+           owner([item, list, item, MenuStep(role: "AXMenu", bounds: CGRect(x: 280, y: 300, width: 220, height: 500)), text, shared]), 10)
+    expect("menu owner: a pop-up button's menu too", owner([item, list, MenuStep(role: "AXPopUpButton"), shared]), 10)
+    expect("menu owner: a menu in a sheet is the sheet's", owner([item, list, text, MenuStep(role: "AXSheet", window: 10)]), 10)
+    expect("menu owner: a menu from the menu bar has none",
+           owner([item, list, MenuStep(role: "AXMenuBarItem"), MenuStep(role: "AXMenuBar"), MenuStep(role: "AXApplication")]), nil)
+    expect("menu owner: not even if the menu bar claims to be in a window", owner([item, list, MenuStep(role: "AXMenuBarItem"), MenuStep(role: "AXMenuBar"), shared]), nil)
+    expect("menu owner: a menu that leads only to the app has none", owner([item, list, MenuStep(role: "AXApplication")]), nil)
+    expect("menu owner: nor one that leads nowhere", owner([item, list]), nil)
+    expect("menu owner: no answer means none", owner([]), nil)
+    expect("menu owner: an answer about the window underneath isn't one about the menu", owner([text, shared]), nil)
+    expect("menu owner: nor one about a menu in another place, such as one drawn by a web page",
+           owner([item, MenuStep(role: "AXMenu", bounds: CGRect(x: 500, y: 300, width: 220, height: 380)), text, shared]), nil)
+    expect("menu owner: nor one that doesn't say where the menu is", owner([item, MenuStep(role: "AXMenu"), text, shared]), nil)
+    expect("menu owner: a step without a role ends it", owner([item, list, MenuStep(role: nil), shared]), nil)
+    expect("menu owner: a window without a number is none", owner([item, list, text, MenuStep(role: "AXWindow")]), nil)
+    expect("menu owner: nor is one that has closed", owner([item, list, text, MenuStep(role: "AXWindow", window: 99)]), nil)
+    expect("menu owner: nor another app's window", owner([item, list, text, MenuStep(role: "AXWindow", window: 20)]), nil)
+    expect("menu owner: nor the menu itself", owner([item, list, text, MenuStep(role: "AXWindow", window: 30)]), nil)
+}
+
+private func looseMenuTests() {
+    let layer = GuestPointer.menuLayer
+    func window(_ id: UInt32, layer: Int = 0) -> WindowSnapshot { WindowSnapshot(id: id, pid: 100, owner: "App", layer: layer, bounds: CGRect(x: 50, y: 50, width: 200, height: 200)) }
+    func tree(_ windows: [WindowSnapshot], parents: [UInt32: UInt32] = [:], owners: [UInt32: UInt32]) -> WindowTree {
+        var t = WindowTree(onScreen: windows, parents: { ids in parents.filter { ids.contains($0.key) } }, lookup: { _ in nil })
+        t.nameOwners { owners[$0.id] }
+        return t
+    }
+    func foreign(_ t: WindowTree) -> Bool { GuestKeys.foreignMenu(in: t, window: 10, family: [11]) }
+    let one = [window(30, layer: layer), window(10)], two = [window(31, layer: layer)] + one
+    check("guest menus: a loose menu that is shown to be the window's takes a guest's keys", !foreign(tree(one, owners: [30: 10])))
+    check("guest menus: and one of its dialog's", !foreign(tree(one, owners: [30: 11])))
+    check("guest menus: and its submenu, loose or hanging from it", !foreign(tree(two, owners: [30: 10, 31: 10])) && !foreign(tree(two, parents: [31: 30], owners: [30: 10])))
+    check("guest menus: not one of another window of the app", foreign(tree(one, owners: [30: 20])))
+    check("guest menus: nor when a second loose menu gets no answer", foreign(tree(two, owners: [30: 10])))
+    expect("separate menus: those that hang from nothing, with their owner", tree(two, parents: [31: 30], owners: [30: 10]).separateMenus, [30: 10, 31: 10])
+    expect("separate menus: not one that hangs from its window, which is in the window's picture", tree(one, parents: [30: 10], owners: [:]).separateMenus, [:])
+    expect("separate menus: nor one without an owner", tree(one, owners: [:]).separateMenus, [:])
+    var asked: [UInt32] = []
+    var hanging = WindowTree(onScreen: two, parents: { ids in [31: 30, 30: 10].filter { ids.contains($0.key) } }, lookup: { _ in nil })
+    hanging.nameOwners { asked.append($0.id); return 20 }
+    check("separate menus: the app isn't asked about a menu that hangs from a window", asked.isEmpty && hanging.opener(of: 31) == 10)
+}
+
+private func menuOwnersTests() {
+    let menu = WindowSnapshot(id: 30, pid: 100, owner: "TextEdit", layer: GuestPointer.menuLayer, bounds: CGRect(x: 0, y: 0, width: 200, height: 300))
+    var owners = MenuOwners()
+    var clock = 10.0, asked = 0
+    func ask(_ m: WindowSnapshot, takes: Double, answer: UInt32?) -> UInt32? {
+        owners.owner(of: m, now: { clock }) { asked += 1; clock += takes; return answer }
+    }
+    expect("menu owners: the app is asked", ask(menu, takes: 0.01, answer: 10), 10)
+    clock += 0.05
+    check("menu owners: and its answer kept for ten times as long as it took", ask(menu, takes: 0.01, answer: 20) == 10 && asked == 1)
+    clock += 0.06
+    check("menu owners: then it is asked again", ask(menu, takes: 0.01, answer: 20) == 20 && asked == 2)
+    clock += 0.2
+    _ = ask(menu, takes: 0.1, answer: 10)
+    clock += 0.9
+    check("menu owners: a slow answer counts until the app may be asked again", ask(menu, takes: 0, answer: 20) == 10 && asked == 3)
+    owners.keep(onScreen: [menu.id])
+    check("menu owners: while the menu is on screen", ask(menu, takes: 0, answer: 20) == 10 && asked == 3)
+    owners.keep(onScreen: [])
+    check("menu owners: a menu that left the screen is asked about again", ask(menu, takes: 0.1, answer: 20) == 20 && asked == 4)
+    clock += 1
+    var moved = menu
+    moved.bounds.size.height = 200
+    expect("menu owners: a menu of another size in the same window is a new one", ask(moved, takes: 0.25, answer: nil), nil)
+    clock += 2
+    check("menu owners: an app that didn't answer isn't asked again at once, and the menu stays refused", ask(moved, takes: 0, answer: 10) == nil && asked == 5)
 }

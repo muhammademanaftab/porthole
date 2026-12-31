@@ -82,6 +82,10 @@ public enum GuestPointer {
 
     public static let menuLayer = Int(CGWindowLevelForKey(.popUpMenuWindow))
 
+    public static func isMenu(_ w: WindowSnapshot) -> Bool {
+        w.layer == menuLayer && w.bounds.width >= CompanionRules.minSize.width && w.bounds.height >= CompanionRules.minSize.height
+    }
+
     public static func target(at p: CGPoint, on top: WindowSnapshot?, window: UInt32, companions: Set<UInt32>,
                               opener: (WindowSnapshot) -> UInt32?) -> Target {
         guard let top, top.bounds.contains(p) else { return .elsewhere }
