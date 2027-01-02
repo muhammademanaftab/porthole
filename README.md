@@ -12,7 +12,7 @@ Porthole brings single windows from one Mac to another. Each one opens as a real
   <b><a href="docs/video/porthole-demo.mp4">▶ Watch the one-minute demo</a></b>
 </p>
 
-> **Early release (0.1.1).** 0.1.1 is mostly security and bug fixes, so update every Mac that runs Porthole. It is checked by automated tests. The newest screens in the app have had little use by hand, and downloads are not notarized by Apple yet, so the first open takes one extra step (below). Expect rough edges, and please report what you find.
+> **Early release (0.2.0).** 0.2.0 shows dialogs and right-click menus in the browser, and has security fixes, so update every Mac that runs Porthole. It is checked by automated tests. The newest screens in the app have had little use by hand, and downloads are not notarized by Apple yet, so the first open takes one extra step (below). Expect rough edges, and please report what you find.
 
 ## What you can do
 

@@ -1,6 +1,6 @@
 import Foundation
 
-public let portholeVersion = "0.1.1"
+public let portholeVersion = "0.2.0"
 public let portholeBuild = "2"
 
 public let longestDuration: TimeInterval = 36500 * 86400
