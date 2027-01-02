@@ -54,6 +54,8 @@ scripts/bundle.sh && scripts/check-bundle.sh
 
 CI runs these for every pull request: the tests on macOS 15 and macOS 26, the web tests on Linux as well, and the bundle checks on macOS 26. A pull request that changes the scripts, the licences or the packages also runs the release build, without publishing anything.
 
+A pull request that changes the app, the browser viewer or the packages also runs the real app on GitHub's Macs with macOS 26 and 27 (`ci-e2e`). It shares windows, opens them in a browser, and checks typing, menus, dialogs and links. It takes about 10 to 15 minutes, or longer when GitHub has no free Mac. If it was cancelled before it started, run it again. Don't run `ci-e2e/run.py` on your own Mac: it changes the default keychain and stops Porthole.
+
 ## Try your change
 
 The tests cannot cover capture, typing or the windows themselves, so try those by hand and say in the pull request what you tried.
