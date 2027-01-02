@@ -60,7 +60,7 @@ Most files live in `~/Library/Application Support/Porthole` (config, pairings, s
 
 The version and build number are written once, in `Sources/PortholeCore/CLICommand.swift`. `bundle.sh`, `check-bundle.sh`, the Dock tiles and the `porthole` command all read them there, and the release workflow refuses a tag that does not match.
 
-The app carries the licence texts of what is inside it in `Contents/Resources/licences`. [THIRD_PARTY.md](../THIRD_PARTY.md) says where they come from and which are still missing.
+The app carries the licence texts of what is inside it in `Contents/Resources/licences`. [THIRD_PARTY.md](../THIRD_PARTY.md) says where they come from.
 
 ## Testing
 

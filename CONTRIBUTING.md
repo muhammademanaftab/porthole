@@ -104,7 +104,7 @@ Pull requests are reviewed against these, so checking them first saves a round t
 
 - **No code comments.** Names and tests carry the meaning.
 - **Tests come with the change.** Logic goes in `PortholeCore` with checks in `PortholeSelfTest`. Browser logic goes in `web/porthole-core.js` with tests in `web/tests`. For a bug, add a check that fails before the fix.
-- **No new dependencies** without an issue that agrees to them first. Porthole depends on the LiveKit SDK and nothing else. Whatever goes into the app needs its licence text there too. [THIRD_PARTY.md](THIRD_PARTY.md) says where the texts come from. An update to a new major version of WebRTC needs new texts in `licences/webrtc.md`, and `check-bundle.sh` fails until its first line names that version.
+- **No new dependencies** without an issue that agrees to them first. Porthole depends on the LiveKit SDK and nothing else. Whatever goes into the app needs its licence text there too. [THIRD_PARTY.md](THIRD_PARTY.md) says where the texts come from. An update to a new major version of WebRTC needs new texts in `licences/webrtc.md`, and `check-bundle.sh` fails until its first line names that version. The same goes for `licences/livekit-ffi-libraries.txt` and `licences/livekit-client-libraries.txt` with every new version of those two.
 - **Plain English** in the app, the command output and the docs. No hype words, and no em dashes: use commas, full stops, colons or brackets.
 - **Never weaken a security check** to make something easier. Pairing, share links and the guess limits are described in [docs/design.md](docs/design.md), and [SECURITY.md](SECURITY.md) lists what users can rely on. A change there needs its reasoning in the pull request, and both pages must still be true afterwards.
 

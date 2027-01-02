@@ -231,4 +231,4 @@ Bug reports and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBU
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Third-party software and media are listed in [THIRD_PARTY.md](THIRD_PARTY.md), and the licence texts are inside the app in `Contents/Resources/licences`, except some that THIRD_PARTY.md names as missing.
+MIT, see [LICENSE](LICENSE). Third-party software and media are listed in [THIRD_PARTY.md](THIRD_PARTY.md), and the licence texts are inside the app in `Contents/Resources/licences`.

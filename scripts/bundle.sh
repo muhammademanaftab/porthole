@@ -77,7 +77,7 @@ cp LICENSE THIRD_PARTY.md "$APP/Contents/Resources/"
 TEXTS="$APP/Contents/Resources/licences"
 PACKAGES=.build/checkouts
 mkdir -p "$TEXTS"
-cp licences/livekit-client.txt "$TEXTS/"
+cp licences/livekit-client.txt licences/livekit-client-libraries.txt licences/livekit-ffi-libraries.txt "$TEXTS/"
 cat licences/webrtc.md "$PACKAGES/webrtc-xcframework/LICENSE" > "$TEXTS/webrtc.md"
 cat "$PACKAGES"/client-sdk-swift/{NOTICE,LICENSE,Sources/CLiveKitProto/LICENSE-nanopb.txt} > "$TEXTS/livekit-swift-sdk.txt"
 cp "$PACKAGES/livekit-ffi-xcframework/LICENSE" "$TEXTS/livekit-ffi.txt"
