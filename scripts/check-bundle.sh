@@ -69,6 +69,10 @@ has_text "WebRTC" webrtc.md "The WebRTC project authors"
 webrtc=$(grep -A7 '"webrtc-xcframework"' Package.resolved | sed -n 's/.*"version" : "\([0-9]*\)\..*/\1/p')
 expect "the WebRTC licence texts are for the pinned WebRTC" "$(head -1 "$TEXTS/webrtc.md" 2>/dev/null)" "WebRTC m$webrtc and the libraries in it"
 has_text "the LiveKit FFI" livekit-ffi.txt "TERMS AND CONDITIONS FOR USE"
+ffi=$(grep -A7 '"livekit-ffi-xcframework"' Package.resolved | sed -n 's/.*"version" : "\(.*\)".*/\1/p')
+expect "the texts of the libraries in the LiveKit FFI are for the pinned version" "$(head -1 "$TEXTS/livekit-ffi-libraries.txt" 2>/dev/null)" "LiveKit FFI $ffi and the libraries in it"
+client=$(sed -n 's|.*/npm/livekit-client@\([0-9.]*\)/.*|\1|p' web/livekit-client.umd.min.js | head -1)
+expect "the texts of the libraries in livekit-client are for the version in web" "$(head -1 "$TEXTS/livekit-client-libraries.txt" 2>/dev/null)" "livekit-client $client and the libraries in it"
 if [ -f "$TEXTS/livekit-server.txt" ]; then
   has_text "livekit-server" livekit-server.txt "^=== livekit-server "
   has_text "Go" livekit-server.txt "^=== Go go"
