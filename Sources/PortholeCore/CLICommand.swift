@@ -1,6 +1,6 @@
 import Foundation
 
-public let portholeVersion = "0.1.1"
+public let portholeVersion = "0.2.0"
 public let portholeBuild = "2"
 
 public let longestDuration: TimeInterval = 36500 * 86400
@@ -113,10 +113,12 @@ Diagnostics
   version                                 the version of this command and of the running Porthole
 
 Sharing (asks the running Porthole, with Share this Mac on)
-  share [window] [--control] [--wifi] [--ttl dur] [--json]
+  share [window] [--control] [--sound] [--wifi] [--ttl dur] [--json]
                                           browser links to one window (ID or part of its title) or to the
                                           window picker: one for this Wi-Fi and one for the tailnet; view only
-                                          unless --control; --wifi prints the Wi-Fi link alone; 24h by default
+                                          unless --control; a one-window link has no sound unless --sound, which
+                                          plays the whole app, also its other windows; --wifi prints the Wi-Fi
+                                          link alone; 24h by default
   share --list | --revoke <id|all>        the live share links; turn one (or all) off and disconnect its guests
 
 Viewing (runs Porthole's viewer)
@@ -202,6 +204,7 @@ func parseShare(_ args: [String]) -> CLICommand {
         let a = args[i]
         switch a {
         case "--control", "-c": o.control = true
+        case "--sound", "-s": o.sound = true
         case "--wifi", "-w": o.wifiOnly = true
         case "--json": o.json = true
         case "--list", "-l", "list": o.list = true
@@ -222,7 +225,7 @@ func parseShare(_ args: [String]) -> CLICommand {
         i += 1
     }
     if !words.isEmpty { o.window = words.joined(separator: " ") }
-    if (o.list || o.revoke != nil) && (o.window != nil || o.control || o.wifiOnly || o.ttl != nil) {
+    if (o.list || o.revoke != nil) && (o.window != nil || o.control || o.sound || o.wifiOnly || o.ttl != nil) {
         return .help(error: "share --list and --revoke take no window or link options")
     }
     if o.list && o.revoke != nil { return .help(error: "share: choose --list or --revoke") }

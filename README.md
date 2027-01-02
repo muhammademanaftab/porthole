@@ -12,7 +12,7 @@ Porthole brings single windows from one Mac to another. Each one opens as a real
   <b><a href="docs/video/porthole-demo.mp4">▶ Watch the one-minute demo</a></b>
 </p>
 
-> **Early release (0.1.1).** 0.1.1 is mostly security and bug fixes, so update every Mac that runs Porthole. It is checked by automated tests. The newest screens in the app have had little use by hand, and downloads are not notarized by Apple yet, so the first open takes one extra step (below). Expect rough edges, and please report what you find.
+> **Early release (0.2.0).** 0.2.0 shows dialogs and right-click menus in the browser, and has security fixes, so update every Mac that runs Porthole. It is checked by automated tests. The newest screens in the app have had little use by hand, and downloads are not notarized by Apple yet, so the first open takes one extra step (below). Expect rough edges, and please report what you find.
 
 ## What you can do
 
@@ -162,6 +162,8 @@ Links to one window that were made with 0.1.0 stop working. Make new ones.
 ### Share links and guests
 
 A link opens in any browser on your network or tailnet, without the password. It lasts 24 hours unless you choose otherwise. A link to one window also ends when you log out or restart the shared Mac, or when that window closes. A link to the window picker shows all windows, so give it only to people who may see them all.
+
+A guest of a one-window link hears nothing, because macOS gives Porthole the sound of the whole app and not of one window. If you want them to hear it, make the link with **Guests hear the whole app, also its other windows**, or with `porthole share --sound`. They then hear everything the app plays, also from its other windows and tabs, as long as no other window is shared. Guests of a link to the window picker always hear the shared apps.
 
 Guests watch by default. There are two ways to let one type and click:
 

@@ -138,9 +138,9 @@ final class HostGuests {
         (host?.asking ?? [:]).sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
-    func mint(window: WindowInfo?, control: Bool, ttl: TimeInterval) -> (link: ShareLink, urls: [ShareURLs.Item])? {
-        guard let minted = store.mint(window: window?.id, label: window?.portalTitle ?? ShareLinks.pickerLabel, control: control, ttl: ttl) else { return nil }
-        Log.info("share link \(minted.link.id) made: \(minted.link.isPicker ? "picker" : "window \(minted.link.window ?? 0)"), \(minted.link.accessLabel), \(ShareLinks.ttlLabel(ttl))", .trust)
+    func mint(window: WindowInfo?, control: Bool, sound: Bool, ttl: TimeInterval) -> (link: ShareLink, urls: [ShareURLs.Item])? {
+        guard let minted = store.mint(window: window?.id, label: window?.portalTitle ?? ShareLinks.pickerLabel, control: control, sound: sound, ttl: ttl) else { return nil }
+        Log.info("share link \(minted.link.id) made: \(minted.link.isPicker ? "picker" : "window \(minted.link.window ?? 0)"), \(minted.link.accessLabel), \(minted.link.soundLabel), \(ShareLinks.ttlLabel(ttl))", .trust)
         changed()
         return (minted.link, urls(token: minted.token, window: window?.id, wifiOnly: false))
     }
@@ -291,6 +291,7 @@ final class ShareWindowPanel: GuardedPanel {
     private unowned let guests: HostGuests
     private let target = NSPopUpButton(frame: .zero, pullsDown: false)
     private let control = NSButton(checkboxWithTitle: "Guests may type and click", target: nil, action: nil)
+    private let sound = NSButton(checkboxWithTitle: "Guests hear the whole app, also its other windows", target: nil, action: nil)
     private let expiry = NSPopUpButton(frame: .zero, pullsDown: false)
     private let controlNote = NSTextField(wrappingLabelWithString: "")
     private let result = NSStackView()
@@ -306,6 +307,8 @@ final class ShareWindowPanel: GuardedPanel {
         target.widthAnchor.constraint(equalToConstant: 330).isActive = true
         for ttl in ShareLinks.ttlChoices { expiry.addItem(withTitle: ShareLinks.ttlLabel(ttl)) }
         expiry.selectItem(at: ShareLinks.ttlChoices.firstIndex(of: ShareLinks.defaultTTL) ?? 0)
+        target.target = self
+        target.action = #selector(refreshSound)
         controlNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         controlNote.textColor = .secondaryLabelColor
         controlNote.preferredMaxLayoutWidth = 330
@@ -317,6 +320,7 @@ final class ShareWindowPanel: GuardedPanel {
         let grid = Form.grid([
             [Form.label("Share:"), target],
             [Form.label("Guests:"), Form.column([control, controlNote])],
+            [Form.label("Sound:"), sound],
             [Form.label("Link works for:"), expiry],
             [NSView(), make],
         ])
@@ -338,6 +342,7 @@ final class ShareWindowPanel: GuardedPanel {
         target.addItem(withTitle: ShareLinks.pickerLabel)
         target.lastItem?.tag = -1
         target.isEnabled = false
+        refreshSound()
         Task {
             windows = (try? await WindowCatalog.list()) ?? []
             target.removeAllItems()
@@ -350,6 +355,7 @@ final class ShareWindowPanel: GuardedPanel {
             }
             if !picker, !windows.isEmpty { target.selectItem(withTag: 0) }
             target.isEnabled = true
+            refreshSound()
         }
         if !isVisible { center() }
         NSApp.activate()
@@ -362,6 +368,12 @@ final class ShareWindowPanel: GuardedPanel {
             : "Allow Remote Control is off: every link watches, and a guest who asks to control waits for you to answer here."
     }
 
+    @objc private func refreshSound() {
+        let picker = target.selectedTag() < 0
+        sound.isEnabled = !picker
+        sound.state = picker ? .on : .off
+    }
+
     @objc private func create() {
         guard !GuardedPanel.currentEventInjected else { return }
         let tag = target.selectedTag()
@@ -369,7 +381,7 @@ final class ShareWindowPanel: GuardedPanel {
         let ttl = ShareLinks.ttlChoices[safe: expiry.indexOfSelectedItem] ?? ShareLinks.defaultTTL
         result.arrangedSubviews.forEach { $0.removeFromSuperview() }
         actions = []
-        guard let made = guests.mint(window: window, control: control.state == .on, ttl: ttl) else {
+        guard let made = guests.mint(window: window, control: control.state == .on, sound: sound.state == .on, ttl: ttl) else {
             result.addArrangedSubview(Form.status(false, "The link couldn't be saved."))
             return
         }
@@ -389,7 +401,7 @@ final class ShareWindowPanel: GuardedPanel {
             label.widthAnchor.constraint(equalToConstant: 76).isActive = true
             result.addArrangedSubview(Form.row([label, field, b]))
         }
-        result.addArrangedSubview(Form.note("\(made.link.accessLabel), \(ShareLinks.expiryLabel(made.link, now: Date())). Link ID \(made.link.id).", width: 470))
+        result.addArrangedSubview(Form.note("\(made.link.accessLabel), \(made.link.soundLabel.lowercased()), \(ShareLinks.expiryLabel(made.link, now: Date())). Link ID \(made.link.id).", width: 470))
         if let first = made.urls.first { Form.copy(first.url) }
     }
 }
@@ -462,7 +474,7 @@ final class SharedLinksWindow: GuardedPanel {
             name.font = .systemFont(ofSize: 13, weight: .semibold)
             name.lineBreakMode = .byTruncatingTail
             let n = guests.guests(of: link).count
-            let info = NSTextField(labelWithString: "\(link.kindLabel) · \(link.accessLabel) · \(ShareLinks.expiryLabel(link, now: Date())) · \(n == 1 ? "1 guest" : "\(n) guests") · \(link.id)")
+            let info = NSTextField(labelWithString: "\(link.kindLabel) · \(link.accessLabel) · \(link.soundLabel) · \(ShareLinks.expiryLabel(link, now: Date())) · \(n == 1 ? "1 guest" : "\(n) guests") · \(link.id)")
             info.font = .systemFont(ofSize: 11)
             info.textColor = .secondaryLabelColor
             let text = NSStackView(views: [name, info])
