@@ -133,7 +133,13 @@
 
   const releaseKeys = (winId, held) => keyUps([...held].reverse(), winId, held);
 
+  const isAltGr = (e, isMac) => !isMac && !!e.getModifierState?.('AltGraph');
+
   function keyMessages(e, down, isMac, winId, held) {
+    if (down && isAltGr(e, isMac)) {
+      if (isChar(e.key)) return { prevent: true, send: [{ t: 'text', win: winId, s: e.key }] };
+      if (e.key === 'Dead') return { prevent: true, send: [] };
+    }
     const shortcut = isMac ? e.metaKey : e.ctrlKey;
     if (shortcut && e.code === 'KeyV' && (down || !held.has(e.code))) return { prevent: false, send: [] };
     const code = KEYS[e.code];
@@ -242,7 +248,7 @@
     ];
   }
 
-  const isCopyShortcut = (e, isMac) => (isMac ? e.metaKey : e.ctrlKey) && (e.code === 'KeyC' || e.code === 'KeyX');
+  const isCopyShortcut = (e, isMac) => (isMac ? e.metaKey : e.ctrlKey) && !isAltGr(e, isMac) && (e.code === 'KeyC' || e.code === 'KeyX');
 
   const sameLines = (text) => text.replace(/\r\n?/g, '\n');
 
