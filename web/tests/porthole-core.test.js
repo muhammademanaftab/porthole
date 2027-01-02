@@ -405,6 +405,41 @@ test('keyMessages: paste shortcut is left to the browser paste event', () => {
   assert.equal(keyMessages(key('KeyV', 'v', { metaKey: true }), true, false, 7, new Set()).send[0].code, 9);
 });
 
+const altGr = (code, k, o = {}) => key(code, k, { ctrlKey: true, altKey: true, getModifierState: (m) => m === 'AltGraph', ...o });
+
+test('keyMessages: a character typed with AltGr is sent as text, not as a shortcut or a paste', () => {
+  for (const [code, char] of [['KeyQ', '@'], ['KeyV', '@'], ['KeyE', '€'], ['KeyC', 'ć'], ['Digit7', '{']]) {
+    for (const ctrlAlt of [true, false]) {
+      const held = new Set(), o = { ctrlKey: ctrlAlt, altKey: ctrlAlt };
+      assert.deepEqual(keyMessages(altGr(code, char, o), true, false, 7, held), { prevent: true, send: [{ t: 'text', win: 7, s: char }] });
+      assert.deepEqual(keyMessages(altGr(code, char, o), false, false, 7, held).send, []);
+      assert.equal(held.size, 0);
+    }
+  }
+});
+
+test('keyMessages: a dead key typed with AltGr never becomes a shortcut', () => {
+  assert.deepEqual(keyMessages(altGr('Digit1', 'Dead'), true, false, 7, new Set()), { prevent: true, send: [] });
+});
+
+test('keyMessages: a key pressed before AltGr is still released', () => {
+  const held = new Set();
+  keyMessages(key('KeyQ', 'q'), true, false, 7, held);
+  assert.deepEqual(keyMessages(altGr('KeyQ', '@'), false, false, 7, held).send.map(m => [m.code, m.down]), [[12, false]]);
+});
+
+test('keyMessages: AltGr with a named key, Ctrl+Alt without AltGr and Option on a Mac stay key messages', () => {
+  assert.deepEqual(keyMessages(altGr('ArrowLeft', 'ArrowLeft'), true, false, 7, new Set()).send.map(m => [m.t, m.code]), [['key', 123]]);
+  assert.deepEqual(keyMessages(key('KeyQ', 'q', { ctrlKey: true, altKey: true }), true, false, 7, new Set()).send.map(m => [m.t, m.mods]), [['key', 12]]);
+  assert.deepEqual(keyMessages(altGr('KeyE', 'é', { ctrlKey: false }), true, true, 7, new Set()).send.map(m => [m.t, m.mods]), [['key', 4]]);
+});
+
+test('copying: a character typed with AltGr+C or AltGr+X is not a copy', () => {
+  assert.equal(core.isCopyShortcut(altGr('KeyC', 'ć'), false), false);
+  assert.equal(core.isCopyShortcut(altGr('KeyX', 'ź'), false), false);
+  assert.equal(core.isCopyShortcut(key('KeyC', 'c', { ctrlKey: true }), false), true);
+});
+
 test('keyMessages: V pressed before the paste shortcut key is still released', () => {
   for (const [isMac, mod] of [[true, 'metaKey'], [false, 'ctrlKey']]) {
     const held = new Set();
